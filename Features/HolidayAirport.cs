@@ -38,7 +38,6 @@ namespace PeakWinterEvent
 
         private static void QueueAssets()
         {
-            WinterAssets.OpenBundle();
             Queue<Cubemap>(layout.probe.cube);
             Queue<Texture3D>(layout.volume.key);
             Queue<Material>("snow.flake-material");

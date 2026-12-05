@@ -202,6 +202,7 @@ namespace PeakWinterEvent
         {
             foreach (var mesh in fitted.Values) if (mesh) Object.Destroy(mesh);
             fitted.Clear();
+            if (WinterLuggageItems.KeepSweaterArt) return;
             foreach (var obj in new Object[] { ground, held, pattern, stitches, icon, Wool }) if (obj) Object.Destroy(obj);
             ground = held = pattern = null;
             stitches = icon = null;

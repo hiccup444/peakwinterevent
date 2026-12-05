@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -13,7 +14,7 @@ namespace PeakWinterEvent
         private readonly PhysicsScene physics;
         private readonly Scene scene;
         private readonly Transform segmentRoot;
-        private readonly WaterZone[] waterZones;
+        private readonly IReadOnlyList<WaterZone> waterZones;
         private readonly Collider[] obstruction = new Collider[1];
         private static readonly Vector3[] footprint = { Vector3.left, Vector3.right, Vector3.forward, Vector3.back };
         private int cursor;
@@ -58,7 +59,7 @@ namespace PeakWinterEvent
                 segmentRoot = segment?.segmentParent?.transform;
             }
             // The Shore's ocean can live outside the active terrain segment.
-            waterZones = UnityEngine.Object.FindObjectsByType<WaterZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            waterZones = CapybaraSpringSite.WaterZones;
         }
 
         internal bool Advance(out Vector3 position)
@@ -81,9 +82,12 @@ namespace PeakWinterEvent
         private bool HasRoom(Vector3 point)
         {
             var baseArea = new Bounds(point, new Vector3(1.2f, .3f, 1.2f));
-            foreach (var water in waterZones)
+            for (int i = 0; i < waterZones.Count; i++)
+            {
+                var water = waterZones[i];
                 if (water && water.isActiveAndEnabled && water.gameObject.scene == scene && water.zoneBounds.Intersects(baseArea))
                     return false;
+            }
             if (physics.OverlapCapsule(point + Vector3.up * .85f, point + Vector3.up * 1.8f, .55f,
                 obstruction, HelperFunctions.AllPhysical, QueryTriggerInteraction.Ignore) != 0) return false;
             foreach (var side in footprint)

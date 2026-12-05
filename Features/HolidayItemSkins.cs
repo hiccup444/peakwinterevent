@@ -221,7 +221,7 @@ namespace PeakWinterEvent
             renderer.enabled = body.enabled && body.gameObject.activeInHierarchy;
             renderer.forceRenderingOff = body.forceRenderingOff;
             renderer.shadowCastingMode = body.shadowCastingMode;
-            go.GetComponent<WinterMeshLifetime>().source = body;
+            go.GetComponent<WinterMeshLifetime>().Bind(body, renderer, parent == body.transform);
         }
 
         internal static void Reset()

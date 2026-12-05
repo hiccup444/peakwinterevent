@@ -10,7 +10,6 @@ namespace PeakWinterEvent
     internal static class SantaScoutmaster
     {
         private static int sceneId = -1;
-        private static readonly System.Reflection.FieldInfo roaming = AccessTools.Field(typeof(Scoutmaster), "AllScoutmasters");
         private static readonly Dictionary<SkinnedMeshRenderer, GameObject> outfits = new Dictionary<SkinnedMeshRenderer, GameObject>();
 
         internal static void Apply(Scene scene, bool on)
@@ -19,7 +18,7 @@ namespace PeakWinterEvent
             Reset();
             if (!on) return;
             sceneId = scene.handle;
-            var masters = roaming?.GetValue(null) as IReadOnlyList<Scoutmaster> ??
+            var masters = (IReadOnlyList<Scoutmaster>)Scoutmaster.AllScoutmasters ??
                 Object.FindObjectsByType<Scoutmaster>(FindObjectsSortMode.None);
             foreach (var master in masters)
                 DressRoaming(master);
@@ -57,13 +56,13 @@ namespace PeakWinterEvent
                 Dress(peak.endCutsceneFinal.transform.Find("CutsceneFinalEnding/Scout_WakeUp/ScoutMaster/Body"));
         }
 
-        [HarmonyPatch(typeof(Scoutmaster), "OnEnable")]
+        [HarmonyPatch(typeof(Scoutmaster), nameof(Scoutmaster.OnEnable))]
         private static class Spawn
         {
             private static void Postfix(Scoutmaster __instance) => DressRoaming(__instance);
         }
 
-        [HarmonyPatch(typeof(Scoutmaster), "OnDisable")]
+        [HarmonyPatch(typeof(Scoutmaster), nameof(Scoutmaster.OnDisable))]
         private static class Despawn
         {
             private static void Prefix(Scoutmaster __instance)

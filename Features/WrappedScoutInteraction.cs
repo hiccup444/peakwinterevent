@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Photon.Pun;
-using UnityEngine;
 
 namespace PeakWinterEvent
 {
@@ -10,10 +9,6 @@ namespace PeakWinterEvent
     {
         private static Item casting;
         private static Character target;
-        private static readonly AccessTools.FieldRef<RescueHook, bool> HookPulling =
-            AccessTools.FieldRefAccess<RescueHook, bool>("isPulling");
-        private static readonly AccessTools.FieldRef<RescueHook, Character> HookTarget =
-            AccessTools.FieldRefAccess<RescueHook, Character>("targetPlayer");
 
         internal static void Clear() { casting = null; target = null; }
 
@@ -23,7 +18,7 @@ namespace PeakWinterEvent
             return hovered ? hovered.character : null;
         }
 
-        [HarmonyPatch(typeof(CharacterInteractible), "HasItemCanUseOnFriend")]
+        [HarmonyPatch(typeof(CharacterInteractible), nameof(CharacterInteractible.HasItemCanUseOnFriend))]
         private static class InteractionPrompt
         {
             private static void Postfix(CharacterInteractible __instance, Item currentItem, ref bool __result)
@@ -75,33 +70,34 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(CharacterMovement), "TryToJump")]
+        [HarmonyPatch(typeof(CharacterMovement), nameof(CharacterMovement.TryToJump))]
         private static class Escape
         {
-            private static bool Prefix(Character ___character)
+            private static bool Prefix(CharacterMovement __instance)
             {
-                if (!WrappedScouts.IsWrapped(___character)) return true;
-                WrappedScouts.Struggle(___character);
+                var character = __instance.character;
+                if (!WrappedScouts.IsWrapped(character)) return true;
+                WrappedScouts.Struggle(character);
                 // The same press still counts for a real web or flytrap if both are present.
-                return ___character.refs.afflictions.isStruggling;
+                return character.refs.afflictions.isStruggling;
             }
         }
 
         [HarmonyPatch(typeof(CharacterVoiceHandler), nameof(CharacterVoiceHandler.IsMuffled), MethodType.Getter)]
         private static class MuffleVoice
         {
-            private static void Postfix(Character ___m_character, ref bool __result)
+            private static void Postfix(CharacterVoiceHandler __instance, ref bool __result)
             {
-                __result |= WrappedScouts.IsWrapped(___m_character);
+                __result |= WrappedScouts.IsWrapped(__instance.m_character);
             }
         }
 
-        [HarmonyPatch(typeof(CharacterMovement), "GetMovementForce")]
+        [HarmonyPatch(typeof(CharacterMovement), nameof(CharacterMovement.GetMovementForce))]
         private static class SlowWalking
         {
-            private static void Postfix(Character ___character, ref float __result)
+            private static void Postfix(CharacterMovement __instance, ref float __result)
             {
-                if (WrappedScouts.IsWrapped(___character)) __result *= .25f;
+                if (WrappedScouts.IsWrapped(__instance.character)) __result *= .25f;
             }
         }
 
@@ -117,20 +113,20 @@ namespace PeakWinterEvent
             if (held && held.TryGetComponent<RescueHook>(out var hook))
             {
                 if (held.isUsingPrimary) held.CancelUsePrimary();
-                if (HookPulling(hook) && !HookTarget(hook)) hook.photonView.RPC("RPCA_LetGo", RpcTarget.All);
+                if (hook.isPulling && !hook.targetPlayer) hook.photonView.RPC(nameof(RescueHook.RPCA_LetGo), RpcTarget.All);
             }
         }
 
         [HarmonyPatch(typeof(CharacterClimbing), nameof(CharacterClimbing.CanClimb))]
         private static class WallGrip
         {
-            private static bool Prefix(Character ___character) => !WrappedScouts.IsWrapped(___character);
+            private static bool Prefix(CharacterClimbing __instance) => !WrappedScouts.IsWrapped(__instance.character);
         }
 
-        [HarmonyPatch(typeof(CharacterMovement), "TryJetpack")]
+        [HarmonyPatch(typeof(CharacterMovement), nameof(CharacterMovement.TryJetpack))]
         private static class JetpackThrust
         {
-            private static bool Prefix(Character ___character) => !WrappedScouts.IsWrapped(___character);
+            private static bool Prefix(CharacterMovement __instance) => !WrappedScouts.IsWrapped(__instance.character);
         }
 
         [HarmonyPatch(typeof(Item), nameof(Item.CanUsePrimary))]
@@ -140,22 +136,21 @@ namespace PeakWinterEvent
                 !WrappedScouts.IsWrapped(__instance.trueHolderCharacter) || !__instance.TryGetComponent<RescueHook>(out _);
         }
 
-        [HarmonyPatch(typeof(Parasol), "FixedUpdate")]
+        [HarmonyPatch(typeof(Parasol), nameof(Parasol.FixedUpdate))]
         private static class ParasolDrag
         {
             private static bool Prefix(Parasol __instance) => !WrappedScouts.IsWrapped(__instance.item.holderCharacter);
         }
 
-        [HarmonyPatch(typeof(Glider), "FixedUpdate")]
+        [HarmonyPatch(typeof(Glider), nameof(Glider.FixedUpdate))]
         private static class HangGlider
         {
-            private static bool Prefix(Glider __instance, ref bool ____gliding, ref float ___totalGlideDistance,
-                ref Vector3 ___previousPosition)
+            private static bool Prefix(Glider __instance)
             {
                 if (!WrappedScouts.IsWrapped(__instance.item.holderCharacter)) return true;
-                ____gliding = false;
-                ___totalGlideDistance = 0f;
-                ___previousPosition = __instance.transform.position;
+                __instance._gliding = false;
+                __instance.totalGlideDistance = 0f;
+                __instance.previousPosition = __instance.transform.position;
                 __instance.item.blocksSprint = false;
                 __instance.sfxLoop.SetActive(false);
                 return false;

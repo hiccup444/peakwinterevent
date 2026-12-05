@@ -139,9 +139,13 @@ namespace PeakWinterEvent
         {
             foreach (var outfit in Object.FindObjectsByType<WrappingPaperOutfit>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 outfit.Release();
-            foreach (var owned in new Object[] { roll, torsoWrap, faceWrap, sleeve, forearm, hips, thigh, paper, ropePaper, ropeTile, icon })
+            foreach (var mesh in new[] { torsoWrap, faceWrap, sleeve, forearm, hips, thigh })
+                if (mesh) Object.Destroy(mesh);
+            torsoWrap = faceWrap = sleeve = forearm = hips = thigh = null;
+            if (WrappingPaperItem.KeepArt) return;
+            foreach (var owned in new Object[] { roll, paper, ropePaper, ropeTile, icon })
                 if (owned) Object.Destroy(owned);
-            roll = torsoWrap = faceWrap = sleeve = forearm = hips = thigh = null;
+            roll = null;
             paper = ropePaper = null;
             ropeTile = icon = null;
         }
@@ -182,7 +186,7 @@ namespace PeakWinterEvent
             if (leftArm && rightArm)
             {
                 outer = WrappingPaperMesh.MakeBinding(out points);
-                Add("Continuous shoulder binding", torso, outer, Vector3.zero, Vector3.one);
+                bindingRenderer = Add("Continuous shoulder binding", torso, outer, Vector3.zero, Vector3.one);
             }
             // The head mesh pivots off-center.
             var bounds = head.sharedMesh.bounds;
@@ -191,7 +195,7 @@ namespace PeakWinterEvent
             Add("Wrapping paper scarf", head.transform.parent, scarf, center, Vector3.one * radius);
             LateUpdate();
 
-            void Add(string label, Transform parent, Mesh mesh, Vector3 position, Vector3 scale)
+            MeshRenderer Add(string label, Transform parent, Mesh mesh, Vector3 position, Vector3 scale)
             {
                 var part = new GameObject(label, typeof(MeshFilter), typeof(MeshRenderer));
                 part.transform.SetParent(parent, false);
@@ -202,6 +206,7 @@ namespace PeakWinterEvent
                 var renderer = part.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = material;
                 parts.Add(renderer);
+                return renderer;
             }
         }
 
@@ -215,7 +220,7 @@ namespace PeakWinterEvent
                 foreach (var part in parts) if (part) part.enabled = visible;
                 shown = visible;
             }
-            if (visible && outer && leftArm && rightArm)
+            if (visible && bindingRenderer && leftArm && rightArm && (!bindingFitted || bindingRenderer.isVisible))
             {
                 var left = chestBone.InverseTransformPoint(leftArm.TransformPoint(Vector3.up * .68f));
                 var right = chestBone.InverseTransformPoint(rightArm.TransformPoint(Vector3.up * .68f));
@@ -229,6 +234,7 @@ namespace PeakWinterEvent
 
         private Transform chestBone, leftArm, rightArm;
         private Mesh outer;
+        private MeshRenderer bindingRenderer;
         private Vector3[] points;
         private bool? shown;
         private bool bindingFitted;

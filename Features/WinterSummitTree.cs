@@ -13,10 +13,6 @@ namespace PeakWinterEvent
     {
         private static readonly Dictionary<ScoutStatue, Tree> trees = new Dictionary<ScoutStatue, Tree>();
         internal static IEnumerable<ScoutStatue> ActiveTrees => trees.Keys;
-        internal static readonly AccessTools.FieldRef<ScoutStatue, int[]> Slots =
-            AccessTools.FieldRefAccess<ScoutStatue, int[]>("hasAmulets");
-        private static readonly Action<ScoutStatue> respawnGem = AccessTools.MethodDelegate<Action<ScoutStatue>>(
-            AccessTools.Method(typeof(ScoutStatue), "SpawnGem_Master"));
         private static Scene scene;
         private static bool enabled;
 
@@ -64,7 +60,7 @@ namespace PeakWinterEvent
                 catch { tree.Restore(); throw; }
                 trees.Add(statue, tree);
             }
-            tree.UpdateSlots(Slots(statue));
+            tree.UpdateSlots(statue.hasAmulets);
         }
 
         private sealed class Tree
@@ -140,31 +136,32 @@ namespace PeakWinterEvent
         }
 
         // Start, local deposits, and received Photon snapshots all pass through this method.
-        [HarmonyPatch(typeof(ScoutStatue), "OnAmuletsChanged")]
+        [HarmonyPatch(typeof(ScoutStatue), nameof(ScoutStatue.OnAmuletsChanged))]
         private static class Changed
         {
             private static void Postfix(ScoutStatue __instance) => Refresh(__instance);
         }
 
-        [HarmonyPatch(typeof(ScoutStatue), "RPC_InsertAmulet")]
+        [HarmonyPatch(typeof(ScoutStatue), nameof(ScoutStatue.RPC_InsertAmulet))]
         private static class Insert
         {
             private static bool Prefix(ScoutStatue __instance, int amuletType) =>
                 !IsTree(__instance) || amuletType < 0 || amuletType > 3 ||
-                (WinterTreeOffering.AllowsInsert(__instance, amuletType) && Array.IndexOf(Slots(__instance), amuletType) < 0);
+                (WinterTreeOffering.AllowsInsert(__instance, amuletType) && Array.IndexOf(__instance.hasAmulets, amuletType) < 0);
 
-            private static void Postfix(ScoutStatue __instance, int amuletType, GameObject ___spawnedGem_master, bool __runOriginal)
+            private static void Postfix(ScoutStatue __instance, int amuletType, bool __runOriginal)
             {
                 if (!__runOriginal || !PhotonNetwork.IsMasterClient || !IsTree(__instance)) return;
                 var tree = trees[__instance];
-                if (tree.WarpStarted || Array.IndexOf(Slots(__instance), -1) >= 0) return;
-                if (amuletType >= 0 && amuletType <= 3 && !___spawnedGem_master)
+                if (tree.WarpStarted || Array.IndexOf(__instance.hasAmulets, -1) >= 0) return;
+                var gem = __instance.spawnedGem_master;
+                if (amuletType >= 0 && amuletType <= 3 && !gem)
                 {
                     // Someone may have taken the Strange Gem before the last ornament went in.
-                    respawnGem(__instance);
+                    __instance.SpawnGem_Master();
                 }
-                else if (amuletType == -2 && ___spawnedGem_master &&
-                    ___spawnedGem_master.TryGetComponent<Action_WarpToBiome>(out var travel) &&
+                else if (amuletType == -2 && gem &&
+                    gem.TryGetComponent<Action_WarpToBiome>(out var travel) &&
                     travel.segmentToWarpTo == Segment.Void)
                 {
                     // The gem handles the fade and takes the whole party to the Void.

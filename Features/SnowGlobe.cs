@@ -20,11 +20,14 @@ namespace PeakWinterEvent
         private static readonly HashSet<string> seen = new HashSet<string>();
         private static readonly List<string> expired = new List<string>();
         private static readonly Dictionary<Guid, int> charged = new Dictionary<Guid, int>();
-        private static bool hasSpentGlobe;
+        private static bool hasSpentGlobe, inventoryDirty, wasHost;
+        private static Item lastHeld;
+        private static float nextInventoryCheck;
         private static readonly Dictionary<string, float> pending = new Dictionary<string, float>();
         private static Guid runId;
         private static int sceneHandle;
-        private static bool enabled, dirty;
+        private static bool enabled;
+        private static readonly ReceiptChanges receipts = new ReceiptChanges(Prefix);
         private static Room room;
         private static string runPrefix, scope;
         private static float next, lastWarm;
@@ -45,24 +48,9 @@ namespace PeakWinterEvent
 
         internal static void Apply(bool on)
         {
-            if (enabled != on)
-            {
-                if (on) PhotonNetwork.NetworkingClient.EventReceived += OnRoomEvent;
-                else PhotonNetwork.NetworkingClient.EventReceived -= OnRoomEvent;
-            }
+            receipts.Watch(on);
             enabled = on;
             if (!on) Clear();
-        }
-
-        private static void OnRoomEvent(EventData update)
-        {
-            if (update.Code == EventCode.PropertiesChanged && update[ParameterCode.Properties] is Hashtable changes)
-                foreach (var entry in changes)
-                    if (entry.Key is string key && key.StartsWith(Prefix, StringComparison.Ordinal))
-                    {
-                        dirty = true;
-                        break;
-                    }
         }
 
         internal static bool Shelters(Vector3 point)
@@ -97,7 +85,7 @@ namespace PeakWinterEvent
             if (WinterRoom.Store(room, new Hashtable { [key] = new object[] { position, PhotonNetwork.ServerTimestamp } }))
             {
                 pending[key] = Time.unscaledTime + 2f;
-                dirty = true;
+                receipts.Dirty = true;
             }
         }
 
@@ -122,12 +110,12 @@ namespace PeakWinterEvent
                 runPrefix = Prefix + idOfRun.ToString("N") + "/";
                 scope = runPrefix + scene.name + "/";
                 lastWarm = Time.time;
-                dirty = true;
+                receipts.Dirty = true;
             }
-            if (dirty)
+            if (receipts.Dirty)
             {
                 ReadReceipts();
-                dirty = false;
+                receipts.Dirty = false;
             }
             expired.Clear();
             foreach (var dome in domes)
@@ -138,12 +126,19 @@ namespace PeakWinterEvent
                 domes.Remove(key);
             }
             var local = Character.localCharacter;
-            var owner = Player.localPlayer;
-            if (charged.Count > 0)
+            bool host = PhotonNetwork.IsMasterClient;
+            var held = local && local.data ? local.data.currentItem : null;
+            if (charged.Count > 0 && (inventoryDirty || wasHost != host || !ReferenceEquals(lastHeld, held) ||
+                Time.unscaledTime >= nextInventoryCheck))
             {
-                bool host = PhotonNetwork.IsMasterClient;
+                inventoryDirty = false;
+                wasHost = host;
+                lastHeld = held;
+                // Other inventory mods can bypass SetItem.
+                nextInventoryCheck = Time.unscaledTime + 2f;
+                var owner = Player.localPlayer;
                 if (local && owner && owner.character == local)
-                    ReconcileInventory(owner, local.data.currentItem, host);
+                    ReconcileInventory(owner, held, host);
                 if (host && hasSpentGlobe)
                     foreach (var peer in active.Players.Values)
                         if (!peer.IsLocal && !peer.IsInactive && PlayerHandler.TryGetPlayer(peer.ActorNumber, out var player))
@@ -170,10 +165,21 @@ namespace PeakWinterEvent
                 seen.Add(key);
                 pending.Remove(key);
                 charged[id] = Math.Min(Remaining(id), left);
+                inventoryDirty = true;
                 if (left == 0) hasSpentGlobe = true;
                 if (!key.StartsWith(scope, StringComparison.Ordinal)) continue;
                 int age = unchecked(PhotonNetwork.ServerTimestamp - start);
                 if (age < Lifetime && age >= -1000) domes.Add(key, (SnowGlobeGlass.Dome(at), at, start));
+            }
+        }
+
+        [HarmonyPatch(typeof(ItemSlot), nameof(ItemSlot.SetItem))]
+        private static class PocketChanged
+        {
+            private static void Postfix(ItemSlot __instance)
+            {
+                if (enabled && charged.Count > 0 && __instance.data != null && charged.ContainsKey(__instance.data.guid))
+                    inventoryDirty = true;
             }
         }
 
@@ -202,7 +208,9 @@ namespace PeakWinterEvent
             foreach (var dome in domes.Values) if (dome.model) Object.Destroy(dome.model);
             domes.Clear();
             charged.Clear();
-            hasSpentGlobe = false;
+            hasSpentGlobe = inventoryDirty = false;
+            lastHeld = null;
+            nextInventoryCheck = 0f;
             seen.Clear();
             pending.Clear();
             room = null;
@@ -212,10 +220,10 @@ namespace PeakWinterEvent
         internal static void Unload()
         {
             Apply(false);
-            SnowGlobeGlass.Unload();
+            if (!WinterLuggageItems.KeepGlobeArt) SnowGlobeGlass.Unload();
         }
 
-        [HarmonyPatch(typeof(WindChillZone), "ApplyStatus")]
+        [HarmonyPatch(typeof(WindChillZone), nameof(WindChillZone.ApplyStatus))]
         private static class ShelterCold
         {
             private static bool Prefix(WindChillZone __instance, Character character)
@@ -227,7 +235,7 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(WindChillZone), "AddWindForceToCharacter")]
+        [HarmonyPatch(typeof(WindChillZone), nameof(WindChillZone.AddWindForceToCharacter))]
         private static class ShelterGust
         {
             private static bool Prefix(Character character) => domes.Count == 0 || !Shelters(character.Center);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Ashley.MeshSplitter;
 using UnityEngine;
 
 namespace PeakWinterEvent
@@ -20,7 +21,6 @@ namespace PeakWinterEvent
         }
 
         private static readonly Contact[] cache = new Contact[512];
-        private static readonly Type meshSplitter = Type.GetType("Ashley.MeshSplitter.MeshSplitter, Ashley.MeshSplitter");
         private static readonly List<Material> nativeSlots = new List<Material>();
         private static readonly Dictionary<MeshRenderer, (Mesh Mesh, HashSet<int> Faces)> roofs =
             new Dictionary<MeshRenderer, (Mesh, HashSet<int>)>();
@@ -44,7 +44,7 @@ namespace PeakWinterEvent
                     if (collider is MeshCollider mc && !mc.convex) cached.CollisionMesh = mc.sharedMesh;
                     cached.Renderer = FindRenderer(collider, cached.CollisionMesh);
                     // PEAK draws these cliffs in chunks but keeps the original wall collider and material.
-                    if (cached.Renderer && meshSplitter != null) cached.SplitDisplay = cached.Renderer.GetComponent(meshSplitter);
+                    if (cached.Renderer) cached.SplitDisplay = cached.Renderer.GetComponent<MeshSplitter>();
                 }
             }
             if (!cached.Renderer || (!cached.SplitDisplay && !cached.Renderer.enabled)) return false;

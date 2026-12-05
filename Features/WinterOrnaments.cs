@@ -53,10 +53,10 @@ namespace PeakWinterEvent
             WinterOrnamentArt.Release();
         }
 
-        [HarmonyPatch(typeof(AmuletBase), "Start"), HarmonyPostfix]
+        [HarmonyPatch(typeof(AmuletBase), nameof(AmuletBase.Start)), HarmonyPostfix]
         private static void Spawned(AmuletBase __instance) => Dress(__instance, __instance.amuletIndex);
 
-        [HarmonyPatch(typeof(FakeItem), "Awake"), HarmonyPostfix]
+        [HarmonyPatch(typeof(FakeItem), nameof(FakeItem.Awake)), HarmonyPostfix]
         private static void PedestalSpawned(FakeItem __instance)
         {
             if (enabled) Dress(__instance, Index(__instance.itemName));

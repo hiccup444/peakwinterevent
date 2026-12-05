@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -13,6 +12,7 @@ namespace PeakWinterEvent
         private const float Rim = 9.7f;
         private static readonly Vector3[] directions = MakeDirections();
         private static readonly List<WaterZone> waters = new List<WaterZone>();
+        private static bool waterPrimed;
         private static readonly List<Luggage> luggage = new List<Luggage>();
         private static List<Capybara> animals;
         private static Campfire[] fires;
@@ -50,30 +50,53 @@ namespace PeakWinterEvent
             };
         }
 
+        internal static IReadOnlyList<WaterZone> WaterZones
+        {
+            get
+            {
+                if (!waterPrimed)
+                {
+                    // Catch zones already loaded before Awake was patched.
+                    foreach (var water in UnityEngine.Object.FindObjectsByType<WaterZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        TrackWater(water);
+                    waterPrimed = true;
+                }
+                waters.RemoveAll(water => !water);
+                return waters;
+            }
+        }
+
+        private static void TrackWater(WaterZone water)
+        {
+            if (!waters.Contains(water)) waters.Add(water);
+        }
+
         // Opened respawn chests disappear from PEAK's luggage list.
         [HarmonyPatch]
         private static class Landmarks
         {
-            private static IEnumerable<MethodBase> TargetMethods()
+            [HarmonyPatch(typeof(WaterZone), nameof(WaterZone.Awake)), HarmonyPostfix]
+            private static void AddWater(WaterZone __instance) => TrackWater(__instance);
+
+            [HarmonyPatch(typeof(Campfire), nameof(Campfire.Awake)), HarmonyPostfix]
+            private static void AddFire(Campfire __instance)
             {
-                yield return AccessTools.Method(typeof(WaterZone), "Awake");
-                yield return AccessTools.Method(typeof(Campfire), "Awake");
-                yield return AccessTools.Method(typeof(Luggage), "Awake");
-                yield return AccessTools.Method(typeof(Capybara), "OnEnable");
+                if (fires != null && __instance.gameObject.scene == landmarkScene &&
+                    Array.IndexOf(fires, __instance) < 0) fires = null;
             }
 
-            private static void Postfix(Component __instance)
+            [HarmonyPatch(typeof(Luggage), nameof(Luggage.Awake)), HarmonyPostfix]
+            private static void AddLuggage(Luggage __instance)
             {
-                if (__instance is WaterZone water) waters.Add(water);
-                else if (__instance is Campfire fire && fires != null && fire.gameObject.scene == landmarkScene &&
-                    Array.IndexOf(fires, fire) < 0) fires = null;
-                else if (__instance is Luggage bag)
-                {
-                    luggage.Add(bag);
-                    if (bag is RespawnChest statue && statues != null && statue.gameObject.scene == landmarkScene &&
-                        Array.IndexOf(statues, statue) < 0) statues = null;
-                }
-                else if (__instance is Capybara animal && animals != null && !animals.Contains(animal)) animals.Add(animal);
+                luggage.Add(__instance);
+                if (__instance is RespawnChest statue && statues != null && statue.gameObject.scene == landmarkScene &&
+                    Array.IndexOf(statues, statue) < 0) statues = null;
+            }
+
+            [HarmonyPatch(typeof(Capybara), nameof(Capybara.OnEnable)), HarmonyPostfix]
+            private static void AddAnimal(Capybara __instance)
+            {
+                if (animals != null && !animals.Contains(__instance)) animals.Add(__instance);
             }
         }
 

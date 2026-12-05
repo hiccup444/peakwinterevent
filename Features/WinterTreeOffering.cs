@@ -48,7 +48,7 @@ namespace PeakWinterEvent
         }
 
         private static bool Needed(ScoutStatue tree, int index) =>
-            Array.IndexOf(WinterSummitTree.Slots(tree), index) < 0;
+            Array.IndexOf(tree.hasAmulets, index) < 0;
 
         private static string Key(ScoutStatue tree, int index) => WinterSummitTree.ReceiptKey(tree, index);
 
@@ -69,7 +69,7 @@ namespace PeakWinterEvent
             // RpcTarget.MasterClient executes immediately when called by the current master.
             applyingTree = tree;
             applyingIndex = index;
-            try { tree.GetComponent<PhotonView>().RPC("RPC_InsertAmulet", RpcTarget.MasterClient, index); }
+            try { tree.GetComponent<PhotonView>().RPC(nameof(ScoutStatue.RPC_InsertAmulet), RpcTarget.MasterClient, index); }
             finally { applyingTree = null; }
             return !Needed(tree, index);
         }

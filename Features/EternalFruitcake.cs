@@ -10,15 +10,13 @@ namespace PeakWinterEvent
         private const int Bites = 100;
         private const float Injury = .05f;
         private const float ShatterSpeed = 45f;
-        private static readonly AccessTools.FieldRef<Item, int> Weight = AccessTools.FieldRefAccess<Item, int>("carryWeight");
-        private static readonly AccessTools.FieldRef<Item, Character> Thrower = AccessTools.FieldRefAccess<Item, Character>("lastThrownCharacter");
 
         internal static void Configure(Item cake)
         {
             if (!ItemDatabase.TryGetItem("Item_Coconut", out var coconut) || !coconut.TryGetComponent<Bonkable>(out var coconutBonk))
                 throw new InvalidOperationException("The coconut impact settings are unavailable.");
 
-            Weight(cake) = 8;
+            cake.carryWeight = 8;
             cake.mass = 12f;
             cake.totalUses = Bites;
             cake.UIData.hideFuel = false;
@@ -74,29 +72,29 @@ namespace PeakWinterEvent
             target.refs.afflictions.AddStatus(CharacterAfflictions.STATUSTYPE.Injury, Injury);
         }
 
-        [HarmonyPatch(typeof(Bonkable), "Bonk")]
+        [HarmonyPatch(typeof(Bonkable), nameof(Bonkable.Bonk))]
         private static class CoconutImpact
         {
-            private static bool Prefix(Bonkable __instance, Item ___item, Collision coll,
+            private static bool Prefix(Bonkable __instance, Collision coll,
                 out (Character target, float previousHit) __state)
             {
                 __state = default;
-                if (!WinterLuggageItems.IsFruitcake(___item)) return true;
+                if (!WinterLuggageItems.IsFruitcake(__instance.item)) return true;
                 if (!WinterLuggageItems.FruitcakeEnabled) return false;
                 var target = coll.gameObject.GetComponentInParent<Character>();
-                if (!target || !target.IsPlayerControlled || target == Thrower(___item)) return false;
+                if (!target || !target.IsPlayerControlled || target == __instance.item.lastThrownCharacter) return false;
                 __state = (target, __instance.lastBonkedTime);
                 return true;
             }
 
-            private static void Postfix(Bonkable __instance, Item ___item, (Character target, float previousHit) __state)
+            private static void Postfix(Bonkable __instance, (Character target, float previousHit) __state)
             {
                 // Bonk only updates the timestamp on a successful hit.
                 var target = __state.target;
-                if (!target || __instance.lastBonkedTime == __state.previousHit || !___item.photonView.IsMine) return;
+                if (!target || __instance.lastBonkedTime == __state.previousHit || !__instance.item.photonView.IsMine) return;
                 var owner = target.photonView.Owner;
                 if (owner != null)
-                    ___item.photonView.RPC(nameof(RPC_WinterFruitcakeBruise), owner, target.photonView.ViewID);
+                    __instance.item.photonView.RPC(nameof(RPC_WinterFruitcakeBruise), owner, target.photonView.ViewID);
             }
         }
     }

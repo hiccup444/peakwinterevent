@@ -69,10 +69,10 @@ namespace PeakWinterEvent
             }
         }
 
-        private static List<Vector3> Clip(List<Vector3> source,float height,bool above)
+        private static void Clip(List<Vector3> source,float height,bool above,List<Vector3> output)
         {
-            var output=new List<Vector3>(5);
-            if(source.Count==0)return output;
+            output.Clear();
+            if(source.Count==0)return;
             var previous=source[source.Count-1];
             foreach(var point in source)
             {
@@ -82,7 +82,6 @@ namespace PeakWinterEvent
                 if(inB)output.Add(point);
                 previous=point;
             }
-            return output;
         }
 
         private static Mesh Stitch(Mesh original)
@@ -102,6 +101,8 @@ namespace PeakWinterEvent
                 while(uvs[0].Count<source.vertexCount)uvs[0].Add(Vector4.zero);
                 var fabric=new List<int>();
                 var submeshes=new int[source.subMeshCount][];
+                var face=new List<Vector3>(5);
+                var trimmed=new List<Vector3>(5);
                 for(int s=0;s<submeshes.Length;s++)
                 {
                     if(source.GetTopology(s)!=MeshTopology.Triangles)return null;
@@ -110,7 +111,10 @@ namespace PeakWinterEvent
                     {
                         var a=vertices[tri[i]];var b=vertices[tri[i+1]];var c=vertices[tri[i+2]];
                         if(Mathf.Max(a.y,Mathf.Max(b.y,c.y))<Hem || Mathf.Min(a.y,Mathf.Min(b.y,c.y))>Cuff)continue;
-                        var face=Clip(Clip(new List<Vector3>{a,b,c},Hem,true),Cuff,false);
+                        face.Clear();
+                        face.Add(a); face.Add(b); face.Add(c);
+                        Clip(face,Hem,true,trimmed);
+                        Clip(trimmed,Cuff,false,face);
                         if(face.Count<3)continue;
                         var normal=Vector3.Cross(b-a,c-a).normalized;
                         float firstU=Longitude(face[0]);

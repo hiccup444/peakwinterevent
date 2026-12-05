@@ -23,7 +23,6 @@ namespace PeakWinterEvent
         private static bool enabled;
         private static int cursor, segment;
         private static float credit;
-        internal static int RaysLastFrame { get; private set; }
 
         internal static void Apply(Scene current, bool on)
         {
@@ -39,7 +38,7 @@ namespace PeakWinterEvent
         {
             enabled = false;
             segment = -1;
-            cursor = RaysLastFrame = 0;
+            cursor = 0;
             credit = Burst;
             trails.Clear();
             TrackSurface.ForgetContacts();
@@ -48,7 +47,6 @@ namespace PeakWinterEvent
 
         internal static void Tick()
         {
-            RaysLastFrame = 0;
             if (!enabled) return;
             if (!scene.isLoaded) { Reset(); return; }
             if (MapHandler.ExistsAndInitialized)
@@ -164,29 +162,30 @@ namespace PeakWinterEvent
         private static bool Stamp(Vector3 point, Vector3 forward, bool hand, bool left)
         {
             credit--;
-            RaysLastFrame++;
             if (!physics.Raycast(point + Vector3.up * .43f, Vector3.down, out var hit, .87f,
                 HelperFunctions.terrainMapMask, QueryTriggerInteraction.Ignore) || !SnowSurfaces.TryTrackContact(ref hit)) return false;
             SnowTrackMarks.Add(hit.point, hit.normal, forward, hand, left);
             return true;
         }
 
-        [HarmonyPatch(typeof(FootStepPlayer), "PlayStep")]
+        [HarmonyPatch(typeof(FootStepPlayer), nameof(FootStepPlayer.PlayStep))]
         private static class Footfall
         {
-            private static void Postfix(Character ___character)
+            private static void Postfix(FootStepPlayer __instance)
             {
-                if (enabled && ___character && trails.TryGetValue(___character, out var trail)) trail.cue = true;
+                var character = __instance.character;
+                if (enabled && character && trails.TryGetValue(character, out var trail)) trail.cue = true;
             }
         }
 
-        [HarmonyPatch(typeof(CharacterClimbing), "CheckFallDamage")]
+        [HarmonyPatch(typeof(CharacterClimbing), nameof(CharacterClimbing.CheckFallDamage))]
         private static class Ledge
         {
-            private static void Prefix(Character ___character, RaycastHit hit)
+            private static void Prefix(CharacterClimbing __instance, RaycastHit hit)
             {
-                if (!enabled || !___character || !___character.data.isClimbing || hit.normal.y < .62f ||
-                    !trails.TryGetValue(___character, out var trail)) return;
+                var character = __instance.character;
+                if (!enabled || !character || !character.data.isClimbing || hit.normal.y < .62f ||
+                    !trails.TryGetValue(character, out var trail)) return;
                 trail.topAt = Time.time;
                 trail.lip = hit.point;
             }
@@ -195,17 +194,18 @@ namespace PeakWinterEvent
         [HarmonyPatch(typeof(CharacterClimbing), nameof(CharacterClimbing.StopClimbingRpc))]
         private static class ReleasedWall
         {
-            private static void Prefix(Character ___character, out bool __state) =>
-                __state = enabled && ___character && ___character.data.isClimbing;
+            private static void Prefix(CharacterClimbing __instance, out bool __state) =>
+                __state = enabled && __instance.character && __instance.character.data.isClimbing;
 
-            private static void Postfix(Character ___character, bool __state)
+            private static void Postfix(CharacterClimbing __instance, bool __state)
             {
-                if (!__state || ___character.data.isClimbing || !trails.TryGetValue(___character, out var trail)) return;
+                var character = __instance.character;
+                if (!__state || character.data.isClimbing || !trails.TryGetValue(character, out var trail)) return;
                 float now = Time.time;
                 trail.sawTop = now - trail.topAt < .25f;
-                if (!trail.sawTop) trail.lip = ___character.data.climbPos;
+                if (!trail.sawTop) trail.lip = character.data.climbPos;
                 trail.topAt = -10f;
-                var inward = -___character.data.climbNormal;
+                var inward = -character.data.climbNormal;
                 inward.y = 0;
                 if (inward.sqrMagnitude < .04f) return;
                 trail.inward = inward.normalized;
@@ -213,7 +213,7 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(Character), "OnDestroy")]
+        [HarmonyPatch(typeof(Character), nameof(Character.OnDestroy))]
         private static class Left
         {
             private static void Prefix(Character __instance) => trails.Remove(__instance);

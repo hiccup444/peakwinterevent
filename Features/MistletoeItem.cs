@@ -42,12 +42,14 @@ namespace PeakWinterEvent
             MountTemplate.transform.SetParent(templateRoot, false);
             MistletoeAppearance.Build(MountTemplate.transform, sprig);
             sprig.gameObject.AddComponent<MistletoePlacement>();
-            if (!listening)
-            {
-                PhotonNetwork.NetworkingClient.EventReceived += Receive;
-                receipts.Watch(true);
-                listening = true;
-            }
+        }
+
+        internal static void Listen()
+        {
+            if (listening) return;
+            PhotonNetwork.NetworkingClient.EventReceived += Receive;
+            receipts.Watch(true);
+            listening = true;
         }
 
         internal static bool PlacementReady(Scene scene)
@@ -219,7 +221,7 @@ namespace PeakWinterEvent
             nextScan = 0f;
         }
 
-        internal static void Reset()
+        internal static void Reset(bool keepTemplate = false)
         {
             ClearScene();
             if (listening) PhotonNetwork.NetworkingClient.EventReceived -= Receive;
@@ -227,6 +229,7 @@ namespace PeakWinterEvent
             listening = false;
             outstanding.Clear();
             placementRoom = null;
+            if (keepTemplate) return;
             LocalizedText.mainTable.Remove(Prompt);
             MountTemplate = null;
             MistletoeAppearance.Reset();

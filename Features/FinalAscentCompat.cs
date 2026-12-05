@@ -29,12 +29,6 @@ namespace PeakWinterEvent
         private static PropertyInfo offset;
         private static readonly Dictionary<object, StageInfo> stages = new Dictionary<object, StageInfo>();
         private static readonly List<StageInfo> ordered = new List<StageInfo>();
-        private static readonly AccessTools.FieldRef<MapHandler.MapSegment, GameObject> parentOf =
-            AccessTools.FieldRefAccess<MapHandler.MapSegment, GameObject>("_segmentParent");
-        private static readonly AccessTools.FieldRef<MapHandler.MapSegment, GameObject> campOf =
-            AccessTools.FieldRefAccess<MapHandler.MapSegment, GameObject>("_segmentCampfire");
-        private static readonly AccessTools.FieldRef<MapHandler.MapSegment, Biome.BiomeType> biomeOf =
-            AccessTools.FieldRefAccess<MapHandler.MapSegment, Biome.BiomeType>("_biome");
         private static int frame = -1, lastGeneration = -1;
         private static MapHandler map;
         private static bool running;
@@ -110,10 +104,12 @@ namespace PeakWinterEvent
                     if (number < 0) number = (int)group.GetValue(raw) * 16 + (int)withinGroup.GetValue(raw);
                     var camp = (GameObject)fire.GetValue(raw);
                     // Several TFA camps can share a segment. Leave the original alone.
-                    var segment = new MapHandler.MapSegment();
-                    biomeOf(segment) = (Biome.BiomeType)biome.GetValue(raw);
-                    parentOf(segment) = ground;
-                    campOf(segment) = camp;
+                    var segment = new MapHandler.MapSegment
+                    {
+                        _biome = (Biome.BiomeType)biome.GetValue(raw),
+                        _segmentParent = ground,
+                        _segmentCampfire = camp
+                    };
                     var info = new StageInfo { Kind = kind.GetValue(raw).ToString(), Ordinal = number, Offset = (Vector3)offset.GetValue(raw),
                         Terrain = ground, Root = anchor, Campfire = camp, Segment = segment };
                     ordered.Add(info);

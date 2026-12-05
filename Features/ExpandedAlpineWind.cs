@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
 using ExitGames.Client.Photon;
 using HarmonyLib;
 using Photon.Pun;
@@ -15,15 +13,6 @@ namespace PeakWinterEvent
         internal const string RoomKey = "hiccup.winter.alpinewind.v1";
         private const string SpawnKey = "hiccup.winter.windspawn";
         private const int GraceMs = 30000;
-        private static readonly List<Campfire> camps = AccessTools.StaticFieldRefAccess<Campfire, List<Campfire>>("ALL_CAMPFIRES");
-        private static readonly Func<WindChillZone, bool, float> rollDuration = AccessTools.MethodDelegate<Func<WindChillZone, bool, float>>(AccessTools.Method(typeof(WindChillZone), "GetNextWindTime"));
-        private static readonly Func<WindChillZone, Vector3> rollDirection = AccessTools.MethodDelegate<Func<WindChillZone, Vector3>>(AccessTools.Method(typeof(WindChillZone), "RandomWindDirection"));
-        private static readonly Action<WindChillZone, bool, Vector3, float> toggleWind = AccessTools.MethodDelegate<Action<WindChillZone, bool, Vector3, float>>(AccessTools.Method(typeof(WindChillZone), "RPCA_ToggleWind"));
-        private static readonly AccessTools.FieldRef<WindChillZone, float> left = AccessTools.FieldRefAccess<WindChillZone, float>("untilSwitch");
-        private static readonly AccessTools.FieldRef<WindChillZone, float> activeFor = AccessTools.FieldRefAccess<WindChillZone, float>("hasBeenActiveFor");
-        private static readonly AccessTools.FieldRef<WindChillZone, float> force = AccessTools.FieldRefAccess<WindChillZone, float>("currentForceMult");
-        private static readonly AccessTools.FieldRef<StormVisual, Material> fogMaterial = AccessTools.FieldRefAccess<StormVisual, Material>("quadMat");
-        private static AssetBundle bundle;
         private static GameObject prefab;
         private static Scene scene;
         private static Guid runId;
@@ -58,7 +47,7 @@ namespace PeakWinterEvent
 
         internal static void Tick()
         {
-            if (!scene.isLoaded) return;
+            if (!scene.isLoaded || WinterAssets.Wind == null) return;
             if (FinalAscentCompat.OwnsWind)
             {
                 if (route >= 0) Leave();
@@ -88,14 +77,7 @@ namespace PeakWinterEvent
             retryAt = Time.unscaledTime + 10f;
             if (!prefab)
             {
-                if (!bundle)
-                {
-                    using var data = typeof(ExpandedAlpineWind).Assembly.GetManifestResourceStream("PeakWinterEvent.AlpineWind");
-                    using var copy = new MemoryStream();
-                    data.CopyTo(copy);
-                    bundle = AssetBundle.LoadFromMemory(copy.ToArray());
-                }
-                if (bundle) prefab = bundle.LoadAsset<GameObject>("assets/alpine-wind.prefab");
+                prefab = WinterAssets.Wind.LoadAsset<GameObject>("assets/alpine-wind.prefab");
                 if (!prefab) { WinterPlugin.Log.LogWarning("Could not load the Alpine wind prefab."); return; }
             }
             previous = WindChillZone.instance;
@@ -119,7 +101,7 @@ namespace PeakWinterEvent
             fog = root.GetComponentInChildren<FogConfig>(true);
             root.SetActive(true);
             // Late joiners may still be waiting for the host's gust.
-            toggleWind(zone, false, Vector3.zero, 1f);
+            zone.RPCA_ToggleWind(false, Vector3.zero, 1f);
         }
 
         private static void TrackSpawn(Guid id)
@@ -166,7 +148,7 @@ namespace PeakWinterEvent
                 stamp[2] is int time && JustSpawned(time)) return true;
 
             var at = scout.Center;
-            foreach (var fire in camps)
+            foreach (var fire in Campfire.ALL_CAMPFIRES)
             {
                 if (!fire || fire.gameObject.scene != scene) continue;
                 var offset = at - fire.transform.position;
@@ -190,8 +172,8 @@ namespace PeakWinterEvent
             {
                 nextPublish = Time.unscaledTime + 1f;
                 bool next = havePhase && !blowing;
-                float seconds = havePhase ? rollDuration(zone, next) : GraceMs / 1000f;
-                var dir = rollDirection(zone);
+                float seconds = havePhase ? zone.GetNextWindTime(next) : GraceMs / 1000f;
+                var dir = zone.RandomWindDirection();
                 var data = new object[] { phaseScope, now, next, dir, seconds };
                 if (WinterRoom.Store(room, new Hashtable { [RoomKey] = data }))
                 {
@@ -200,8 +182,8 @@ namespace PeakWinterEvent
                 }
             }
             if (!havePhase) return;
-            left(zone) = Mathf.Max(0f, duration - elapsed);
-            if (blowing) activeFor(zone) = elapsed;
+            zone.untilSwitch = Mathf.Max(0f, duration - elapsed);
+            if (blowing) zone.hasBeenActiveFor = elapsed;
         }
 
         private static void SetPhase(int stamp, bool on, Vector3 dir, float seconds, int now)
@@ -210,9 +192,9 @@ namespace PeakWinterEvent
             started = stamp;
             blowing = on;
             duration = seconds;
-            toggleWind(zone, on, dir, seconds);
+            zone.RPCA_ToggleWind(on, dir, seconds);
             float age = Mathf.Max(0f, unchecked(now - stamp) * .001f);
-            if (age >= 1f) force(zone) = on ? 1f : 0f;
+            if (age >= 1f) zone.currentForceMult = on ? 1f : 0f;
         }
 
         private static void ReleaseAudio()
@@ -239,7 +221,7 @@ namespace PeakWinterEvent
                 if (DayNightManager.instance) DayNightManager.instance.snowstormWindFactor = 0f;
                 if (WindChillZone.instance == zone) WindChillZone.instance = previous;
                 zone.gameObject.SetActive(false);
-                if (visual && fogMaterial(visual)) Object.Destroy(fogMaterial(visual));
+                if (visual && visual.quadMat) Object.Destroy(visual.quadMat);
                 Object.Destroy(zone.gameObject);
             }
             previous = zone = null;
@@ -265,11 +247,9 @@ namespace PeakWinterEvent
         {
             Reset();
             prefab = null;
-            if (bundle) bundle.Unload(true);
-            bundle = null;
         }
 
-        [HarmonyPatch(typeof(Character), "ReviveCharacter")]
+        [HarmonyPatch(typeof(Character), nameof(Character.ReviveCharacter))]
         private static class Revived
         {
             private static void Postfix(Character __instance)
@@ -287,7 +267,7 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(StormVisual), "LateUpdate")]
+        [HarmonyPatch(typeof(StormVisual), nameof(StormVisual.LateUpdate))]
         private static class SpectatorAudio
         {
             private static void Prefix(StormVisual __instance)
@@ -308,14 +288,14 @@ namespace PeakWinterEvent
             zone.windZoneBounds.Contains(scout.Center) && !Sheltered(scout);
 
         // Keep the Roots gust timer running without doubling the shove.
-        [HarmonyPatch(typeof(WindChillZone), "AddWindForceToCharacter")]
+        [HarmonyPatch(typeof(WindChillZone), nameof(WindChillZone.AddWindForceToCharacter))]
         private static class ScoutWind
         {
             private static bool Prefix(WindChillZone __instance, Character character) =>
                 ReferenceEquals(__instance, zone) ? __instance.windActive && !Sheltered(character) : !OverlappingRootsGust(__instance, character);
         }
 
-        [HarmonyPatch(typeof(WindChillZone), "ApplyStatus")]
+        [HarmonyPatch(typeof(WindChillZone), nameof(WindChillZone.ApplyStatus))]
         private static class ScoutChill
         {
             private static bool Prefix(WindChillZone __instance, Character character)
@@ -328,7 +308,7 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(WindChillZone), "HandleTime")]
+        [HarmonyPatch(typeof(WindChillZone), nameof(WindChillZone.HandleTime))]
         private static class SharedWeatherClock
         {
             private static bool Prefix(WindChillZone __instance)

@@ -70,9 +70,10 @@ namespace PeakWinterEvent
         {
             first = second = null;
             float firstDistance = float.PositiveInfinity, secondDistance = float.PositiveInfinity;
+            var origin = transform.position;
             foreach (var scout in Character.AllCharacters)
             {
-                if (!Eligible(scout, out var d)) continue;
+                if (!Eligible(scout, origin, secondDistance, out var d)) continue;
                 int id = scout.photonView.ViewID;
                 if (d < firstDistance || (d == firstDistance && id < first.photonView.ViewID))
                 {
@@ -89,21 +90,23 @@ namespace PeakWinterEvent
             }
         }
 
-        private bool Eligible(Character scout, out float distance)
+        private static bool Eligible(Character scout, Vector3 origin, float maxDistanceSquared, out float distance)
         {
             distance = 0f;
             if (!scout || !scout.data || !scout.photonView || !scout.gameObject.activeInHierarchy ||
                 !scout.IsPlayerControlled || scout.IsGhost || scout.data.dead || scout.data.isSkeleton ||
                 scout.statusesLocked || scout.refs == null || !scout.refs.ragdoll || !scout.refs.afflictions ||
                 !scout.refs.ragdoll.partDict.TryGetValue(BodypartType.Head, out var head) || !head) return false;
-            var origin = transform.position;
             var position = head.transform.position;
             var delta = origin - position;
             if (delta.y <= 0f || delta.y > Depth || delta.x * delta.x + delta.z * delta.z > Radius * Radius) return false;
             distance = delta.sqrMagnitude;
+            if (distance > maxDistanceSquared) return false;
             var effects = scout.refs.afflictions;
             bool needsHealing = effects.GetCurrentStatus(Status.Spores) > 0f;
-            foreach (var status in LanternStatuses) needsHealing |= effects.GetCurrentStatus(status) > 0f;
+            if (!needsHealing)
+                foreach (var status in LanternStatuses)
+                    if (effects.GetCurrentStatus(status) > 0f) { needsHealing = true; break; }
             return needsHealing && !Physics.Linecast(origin, position, HelperFunctions.GetMask(HelperFunctions.LayerType.TerrainMap),
                 QueryTriggerInteraction.Ignore);
         }
@@ -119,7 +122,7 @@ namespace PeakWinterEvent
             ShowPulse();
             var local = Character.localCharacter;
             if (!local || !local.photonView || !local.photonView.IsMine ||
-                (local.photonView.ViewID != firstId && local.photonView.ViewID != secondId) || !Eligible(local, out _)) return;
+                (local.photonView.ViewID != firstId && local.photonView.ViewID != secondId) || !Eligible(local, transform.position, float.PositiveInfinity, out _)) return;
             foreach (var status in LanternStatuses)
                 local.refs.afflictions.SubtractStatus(status, PulseAmount);
         }

@@ -41,41 +41,37 @@ namespace PeakWinterEvent
         internal static Change Coating(MeshRenderer renderer) =>
             changes.TryGetValue(renderer, out var change) ? change : null;
 
-        [HarmonyPatch(typeof(Snowball), "ProcessLastCollision")]
+        [HarmonyPatch(typeof(Snowball), nameof(Snowball.ProcessLastCollision))]
         private static class SnowballGround
         {
-            // PEAK's private ContactType enum uses these values.
-            private const int Unknown = 0, RegularGround = 1, SnowyGround = 2;
-
             private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
             {
-                var classify = AccessTools.Method(typeof(Snowball), "ClassifyCurrentContact");
-                var contact = AccessTools.Field(typeof(Snowball), "_unprocessedContact");
-                var painted = AccessTools.Method(typeof(SnowballGround), nameof(WithPaintedGround));
+                var classify = AccessTools.Method(typeof(Snowball), nameof(Snowball.ClassifyCurrentContact));
+                var painted = ((Func<Snowball.ContactType, Snowball, Snowball.ContactType>)WithPaintedGround).Method;
                 foreach (var op in instructions)
                 {
                     yield return op;
                     if (!op.Calls(classify)) continue;
                     yield return new CodeInstruction(OpCodes.Ldarg_0);
-                    yield return new CodeInstruction(OpCodes.Ldfld, contact);
                     yield return new CodeInstruction(OpCodes.Call, painted);
                 }
             }
 
-            private static int WithPaintedGround(int result, Collision contact)
+            private static Snowball.ContactType WithPaintedGround(Snowball.ContactType result, Snowball ball)
             {
-                if ((result != Unknown && result != RegularGround) || changes.Count == 0) return result;
+                if ((result != Snowball.ContactType.Unknown && result != Snowball.ContactType.RegularGround) || changes.Count == 0) return result;
+                var contact = ball._unprocessedContact;
                 if (contact.contactCount == 0 || contact.rigidbody) return result;
                 var point = contact.GetContact(0);
                 if (point.normal.y < .5f) return result;
                 // Raycast the same collider to find the triangle under the snowball.
                 var ray = new Ray(point.point + point.normal * .12f, -point.normal);
                 return contact.collider.Raycast(ray, out var hit, .24f) && TrackSurface.TryContact(ref hit, winterOnly: true)
-                    ? SnowyGround : result;
+                    ? Snowball.ContactType.SnowyGround : result;
             }
         }
 
-        [HarmonyPatch(typeof(FootStepPlayer), "PlayStep")]
+        [HarmonyPatch(typeof(FootStepPlayer), nameof(FootStepPlayer.PlayStep))]
         private static class FootstepMaterial
         {
             private static string SurfaceName(Renderer renderer)
@@ -92,8 +88,9 @@ namespace PeakWinterEvent
                 var code = new List<CodeInstruction>(instructions);
                 var material = AccessTools.PropertyGetter(typeof(Renderer), nameof(Renderer.material));
                 var name = AccessTools.PropertyGetter(typeof(UnityEngine.Object), nameof(UnityEngine.Object.name));
+                var surface = ((Func<Renderer, string>)SurfaceName).Method;
+                // This Harmony build uses Mono's mscorlib Label type.
                 var labels = AccessTools.Field(typeof(CodeInstruction), "labels");
-                var surface = AccessTools.Method(typeof(FootstepMaterial), nameof(SurfaceName));
                 for (int i = 0; i + 1 < code.Count; i++)
                 {
                     if (!code[i].Calls(material) || !code[i + 1].Calls(name) ||
@@ -463,6 +460,7 @@ namespace PeakWinterEvent
             var stage = ascent ? FinalAscentCompat.Stage : null;
             if (ascent && terrainPrepared) RegisterAscentTerrain(stage);
             double deadline = Time.realtimeSinceStartupAsDouble + .002;
+            WinterWildflowers.TintNextBatch();
             if (indexing) Gather(deadline);
             LavaSnowMesh.Pump(ResumeCoating);
             bool ready = !indexing && ((active & WinterFeatures.SnowTerrain) == 0 || SnowSurfaces.TerrainAssetsReady());

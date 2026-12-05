@@ -4,6 +4,8 @@ using BepInEx.Logging;
 using ExitGames.Client.Photon;
 using HarmonyLib;
 using Peak.Network;
+using PEAKLib.Core;
+using PEAKLib.Items;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
@@ -12,6 +14,9 @@ using UnityEngine.SceneManagement;
 namespace PeakWinterEvent
 {
     [BepInPlugin(Id, "PEAK Winter Event", Version)]
+    [BepInDependency(CorePlugin.Id, "1.7.2")]
+    [BepInDependency(ItemsPlugin.Id, "1.6.2")]
+    [BepInDependency(PEAKLib.UI.UIPlugin.Id, "1.7.2")]
     [BepInDependency(WinterModConfig.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(VacationPlannerCompat.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(FinalAscentCompat.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
@@ -20,6 +25,7 @@ namespace PeakWinterEvent
         internal const string Id = "hiccup.peak.winterevent";
         internal const string Version = "1.0.0";
         internal static ManualLogSource Log;
+        internal static ModDefinition ContentOwner { get; private set; }
         private static WinterPlugin instance;
         private WinterModConfig modConfig;
         internal static bool UsingModConfig => instance && instance.modConfig != null;
@@ -38,13 +44,15 @@ namespace PeakWinterEvent
             WrappedScouts.Tick, MistletoeItem.Tick, SnowGlobe.Tick, ExpandedAlpineWind.Tick, SnowTracks.Tick, HolidayVoid.Tick, WinterTreeOffering.Tick
         };
         private readonly float[] retryAt = new float[ticks.Length];
-        private string versionNotice;
+        private WinterVersionNotice versionNotice;
         private float nextVersionCheck;
 
         private void Awake()
         {
             instance = this;
             Log = Logger;
+            ContentOwner = ModDefinition.GetOrCreate(Info);
+            WinterAssets.LoadBundles(this);
             WinterSettings.Bind(Config);
             modConfig = WinterModConfig.TryAttach(Config, Logger);
             harmony = new Harmony(Id);
@@ -83,8 +91,11 @@ namespace PeakWinterEvent
 
         private void Poll(float now)
         {
-            WrappingPaperItem.Register();
-            WinterLuggageItems.Register();
+            if (WinterAssets.CanApply)
+            {
+                WrappingPaperItem.Register();
+                WinterLuggageItems.Register();
+            }
             Room current = PhotonNetwork.CurrentRoom;
             if (!ReferenceEquals(current, room))
             {
@@ -98,11 +109,12 @@ namespace PeakWinterEvent
             }
             var scene = SceneManager.GetActiveScene();
             if (!scene.IsValid() || !scene.isLoaded) return;
-            if (scene.name == "Title" || scene.name == "MainMenu" || scene.name == "Pretitle")
+            string sceneName = scene.name;
+            if (sceneName == "Title" || sceneName == "MainMenu" || sceneName == "Pretitle")
             {
                 if (applied) ClearVisuals();
                 if (room == null) { offlineSnapshot = false; session = null; loggedFallback = false; }
-                versionNotice = null;
+                ClearVersionNotice();
                 return;
             }
             WinterFeatures flags;
@@ -127,19 +139,16 @@ namespace PeakWinterEvent
                     loggedFallback = true;
                 }
             }
-            if (now >= nextVersionCheck)
+            if (sceneName == "Airport" && room != null && !PhotonNetwork.OfflineMode)
             {
-                nextVersionCheck = now + 2f;
-                versionNotice = null;
-                if (scene.name == "Airport" && room != null && !PhotonNetwork.OfflineMode)
-                    foreach (var player in room.Players.Values)
-                        if (player.CustomProperties[WinterSettings.PlayerVersionKey] is string version && version != Version)
-                        {
-                            versionNotice = $"Winter Event: {player.NickName} has v{version}. Your version is {Version}.";
-                            break;
-                        }
+                if (now >= nextVersionCheck)
+                {
+                    nextVersionCheck = now + 2f;
+                    CheckVersions();
+                }
             }
-            if (renderedScene == scene.handle && applied && renderedFlags == flags) return;
+            else ClearVersionNotice();
+            if (!WinterAssets.CanApply || (renderedScene == scene.handle && applied && renderedFlags == flags)) return;
             try { ApplyVisuals(scene, flags); }
             catch { ClearVisuals(); throw; }
         }
@@ -216,16 +225,30 @@ namespace PeakWinterEvent
             loggedFallback = false;
             room = null;
             session = null;
-            versionNotice = null;
+            ClearVersionNotice();
             nextVersionCheck = 0;
         }
 
         private void LateUpdate() => MistletoeItem.FlushPulses();
 
-        private void OnGUI()
+        private void CheckVersions()
         {
-            if (!string.IsNullOrEmpty(versionNotice))
-                GUI.Box(new Rect(12, 12, Mathf.Min(460, Screen.width - 24), 36), versionNotice);
+            foreach (var player in room.Players.Values)
+            {
+                if (!(player.CustomProperties[WinterSettings.PlayerVersionKey] is string version) || version == Version) continue;
+                if (!versionNotice) versionNotice = gameObject.AddComponent<WinterVersionNotice>();
+                versionNotice.Text = $"Winter Event: {player.NickName} has v{version}. Your version is {Version}.";
+                return;
+            }
+            ClearVersionNotice();
+        }
+
+        private void ClearVersionNotice()
+        {
+            if (!versionNotice) return;
+            versionNotice.enabled = false;
+            Destroy(versionNotice);
+            versionNotice = null;
         }
 
         private void OnDestroy()
@@ -265,10 +288,17 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(NetworkConnector), "OnLeftRoom")]
+        [HarmonyPatch(typeof(NetworkConnector), nameof(NetworkConnector.OnLeftRoom))]
         private static class LeftPatch
         {
             private static void Prefix() => instance?.ClearSession();
         }
+    }
+
+    internal sealed class WinterVersionNotice : MonoBehaviour
+    {
+        internal string Text;
+
+        private void OnGUI() => GUI.Box(new Rect(12, 12, Mathf.Min(460, Screen.width - 24), 36), Text);
     }
 }

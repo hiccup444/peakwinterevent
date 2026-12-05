@@ -122,20 +122,20 @@ namespace PeakWinterEvent
             private static void Postfix(Item __instance) => Refresh(__instance);
         }
 
-        [HarmonyPatch(typeof(Luggage), "Awake")]
+        [HarmonyPatch(typeof(Luggage), nameof(Luggage.Awake))]
         private static class CaseSpawned
         {
             private static void Postfix(Luggage __instance) => Refresh(__instance);
         }
 
         // PEAK removes an opened case from ALL_LUGGAGE while its model is still in the level.
-        [HarmonyPatch(typeof(Luggage), "OpenLuggageRPC")]
+        [HarmonyPatch(typeof(Luggage), nameof(Luggage.OpenLuggageRPC))]
         private static class CaseOpened
         {
             private static void Postfix(Luggage __instance) => openedCases.Add(__instance);
         }
 
-        [HarmonyPatch(typeof(Luggage), "OnDestroy")]
+        [HarmonyPatch(typeof(Luggage), nameof(Luggage.OnDestroy))]
         private static class CaseRemoved
         {
             private static void Prefix(Luggage __instance) => openedCases.Remove(__instance);

@@ -8,9 +8,7 @@ namespace PeakWinterEvent
 {
     internal static class UglyChristmasSweater
     {
-        internal const ushort ItemId = 0xD7AD;
         private const int Pockets = 2;
-        private static readonly AccessTools.FieldRef<Item, int> Weight = AccessTools.FieldRefAccess<Item, int>("carryWeight");
         private static readonly Dictionary<CharacterBackpackHandler, UglySweaterOutfit> outfits = new Dictionary<CharacterBackpackHandler, UglySweaterOutfit>();
 
         internal static void Configure(Item item)
@@ -18,7 +16,7 @@ namespace PeakWinterEvent
             var pack = (Backpack)item;
             pack.slotCount = Pockets;
             pack.backpackType = BackpackSlot.BackpackType.Fannypack;
-            Weight(item) = 2;
+            item.carryWeight = 2;
             UglySweaterArt.Configure(pack);
         }
 
@@ -75,9 +73,9 @@ namespace PeakWinterEvent
                 yield return AccessTools.Method(typeof(CharacterBackpackHandler), nameof(CharacterBackpackHandler.StashInBackpack));
                 yield return AccessTools.Method(typeof(CharacterBackpackHandler), nameof(CharacterBackpackHandler.RPCAddItemToCharacterBackpack));
             }
-            private static bool Prefix(Character ___character, byte backpackSlotID)
+            private static bool Prefix(CharacterBackpackHandler __instance, byte backpackSlotID)
             {
-                var slot = ___character.player.backpackSlot;
+                var slot = __instance.character.player.backpackSlot;
                 return !IsSweater(slot.prefab) || PocketOpen(slot.data, backpackSlotID);
             }
         }
@@ -121,25 +119,26 @@ namespace PeakWinterEvent
             }
         }
 
-        [HarmonyPatch(typeof(CharacterBackpackHandler), "LateUpdate")]
+        [HarmonyPatch(typeof(CharacterBackpackHandler), nameof(CharacterBackpackHandler.LateUpdate))]
         private static class Dress
         {
-            private static void Postfix(CharacterBackpackHandler __instance, Character ___character)
+            private static void Postfix(CharacterBackpackHandler __instance)
             {
-                if (!Wearing(___character))
+                var character = __instance.character;
+                if (!Wearing(character))
                 {
                     if (outfits.TryGetValue(__instance, out var old)) { outfits.Remove(__instance); if (old) old.Remove(); }
                     return;
                 }
                 if (!outfits.TryGetValue(__instance, out var outfit))
                 {
-                    var body = ___character.refs.mainRenderer;
+                    var body = character.refs.mainRenderer;
                     if (!body || !body.sharedMesh) return;
                     outfit = __instance.gameObject.AddComponent<UglySweaterOutfit>();
                     outfits.Add(__instance, outfit);
                     outfit.Fit(body, __instance.fannypackVisuals);
                 }
-                outfit.Show(___character);
+                outfit.Show(character);
             }
         }
 

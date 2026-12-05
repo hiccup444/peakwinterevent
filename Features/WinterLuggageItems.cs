@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using PEAKLib.Core;
+using PEAKLib.Items;
+using PEAKLib.UI;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -12,35 +15,45 @@ namespace PeakWinterEvent
             SpawnPool.LuggageMesa, SpawnPool.LuggageCaldera, SpawnPool.LuggageGloom, SpawnPool.LuggageCitadel
         };
 
-        private static readonly Entry Cookie = new Entry(0xD7AA, "TrailMix", "HiccupWinterGingerbreadScout",
+        private static readonly Entry Cookie = new Entry("TrailMix", "HiccupWinterGingerbreadScout",
             "HICCUP_WINTER_GINGERBREAD_SCOUT", "Gingerbread Scout", "Freshly baked in a familiar shape.", Rarity.Uncommon);
-        private static readonly Entry Sprig = new Entry(0xD7AB, "Compass", "HiccupWinterMistletoe",
+        private static readonly Entry Sprig = new Entry("Compass", "HiccupWinterMistletoe",
             "HICCUP_WINTER_MISTLETOE", "Mistletoe", "Hang it on a wall to heal up to two scouts beneath it.", Rarity.Rare);
-        private static readonly Entry Cake = new Entry(0xD7AC, "TrailMix", "HiccupWinterEternalFruitcake",
+        private static readonly Entry Cake = new Entry("TrailMix", "HiccupWinterEternalFruitcake",
             "HICCUP_WINTER_ETERNAL_FRUITCAKE", "Eternal Fruitcake", "A little food. A lot to carry. Mind where you throw it.", Rarity.Uncommon);
-        private static readonly Entry Sweater = new Entry(UglyChristmasSweater.ItemId, "Fannypack", "HiccupWinterUglySweater",
+        private static readonly Entry Sweater = new Entry("Fannypack", "HiccupWinterUglySweater",
             "HICCUP_WINTER_SWEATER", "Ugly Christmas Sweater", "Two pockets, thick wool, and absolutely no restraint.", Rarity.Rare);
-        private static readonly Entry Globe = new Entry(0xD7AE, "Compass", "HiccupWinterSnowGlobe",
+        private static readonly Entry Globe = new Entry("Compass", "HiccupWinterSnowGlobe",
             "HICCUP_WINTER_SNOW_GLOBE", "Snow Globe", "Shake for a moment of shelter. Enough magic for two storms.", Rarity.Rare);
 
         internal static bool MistletoeEnabled => Sprig.Enabled;
         internal static bool FruitcakeEnabled => Cake.Enabled;
         internal static bool SweaterEnabled => Sweater.Enabled;
-        internal static bool IsCookie(Item item) => Cookie.Prefab && item && item.itemID == Cookie.Id;
-        internal static bool IsMistletoe(Item item) => Sprig.Prefab && item && item.itemID == Sprig.Id;
-        internal static bool IsFruitcake(Item item) => Cake.Prefab && item && item.itemID == Cake.Id;
-        internal static bool IsSweater(Item item) => Sweater.Prefab && item && item.itemID == Sweater.Id;
+        internal static bool KeepSweaterArt => Sweater.Published;
+        internal static bool KeepGlobeArt => Globe.Published;
+        internal static bool IsMistletoe(Item item) => Sprig.Prefab && item && item.itemID == Sprig.Prefab.itemID;
+        internal static bool IsFruitcake(Item item) => Cake.Prefab && item && item.itemID == Cake.Prefab.itemID;
+        internal static bool IsSweater(Item item) => Sweater.Prefab && item && item.itemID == Sweater.Prefab.itemID;
 
         internal static void Register()
         {
             var database = ItemDatabase.Instance;
             if (!database || database.itemLookup == null) return;
-            Cookie.Register(database);
-            Sprig.Register(database);
-            Cake.Register(database);
-            Sweater.Register(database);
-            Globe.Register(database);
-            WinterPrefabs.Register();
+            Cookie.Register();
+            Sprig.Register();
+            if (Sprig.Prefab) MistletoeItem.Listen();
+            if (WinterAssets.Fruitcake != null) Cake.Register();
+            Sweater.Register();
+            Globe.Register();
+        }
+
+        internal static void RegisterItem(Item item, out bool published)
+        {
+            item.UIData.mainInteractPrompt ??= string.Empty;
+            item.UIData.secondaryInteractPrompt ??= string.Empty;
+            var content = new ItemContent(item);
+            try { WinterPlugin.ContentOwner.Register(content); }
+            finally { published = content.IsRegistered(); }
         }
 
         internal static void Apply(bool enabled)
@@ -54,14 +67,13 @@ namespace PeakWinterEvent
 
         internal static void AddText(string key, string text)
         {
-            int count = Enum.GetValues(typeof(LocalizedText.Language)).Length;
-            var languages = new List<string>(count);
-            for (int i = 0; i < count; i++) languages.Add(text);
-            LocalizedText.mainTable[key] = languages;
+            MenuAPI.CreateLocalization(key).AddLocalization(text, LocalizedText.Language.English);
         }
 
         internal static void SetLuggage(Item item, bool enabled)
         {
+            var database = ItemDatabase.Instance;
+            if (!database || database.itemLookup == null || !database.itemLookup.TryGetValue(item.itemID, out var registered) || registered != item) return;
             var loot = item.GetComponent<LootData>();
             var pools = SpawnPool.None;
             var weights = LootData.AllSpawnWeightData;
@@ -91,19 +103,16 @@ namespace PeakWinterEvent
 
         private sealed class Entry
         {
-            internal readonly ushort Id;
             private readonly string stockName, prefabName, key, title, description;
             private readonly Rarity rarity;
             private GameObject root;
-            private ItemDatabase database;
-            private bool reportedCollision;
+            internal bool Published;
             private float retryAt;
             internal Item Prefab { get; private set; }
             internal bool Enabled { get; private set; }
 
-            internal Entry(ushort id, string stockName, string prefabName, string key, string title, string description, Rarity rarity)
+            internal Entry(string stockName, string prefabName, string key, string title, string description, Rarity rarity)
             {
-                Id = id;
                 this.stockName = stockName;
                 this.prefabName = prefabName;
                 this.key = key;
@@ -112,25 +121,17 @@ namespace PeakWinterEvent
                 this.rarity = rarity;
             }
 
-            internal void Register(ItemDatabase db)
+            internal void Register()
             {
                 if (Prefab || root || Time.unscaledTime < retryAt) return;
-                if (db.itemLookup.ContainsKey(Id))
-                {
-                    if (!reportedCollision) WinterPlugin.Log.LogError($"{title} cannot register because item ID {Id} is in use.");
-                    reportedCollision = true;
-                    return;
-                }
                 if (!ItemDatabase.TryGetItem(stockName, out var stock)) return;
                 root = new GameObject(prefabName + " templates");
                 root.SetActive(false);
                 Object.DontDestroyOnLoad(root);
                 try
                 {
-                    database = db;
                     var item = Object.Instantiate(stock, root.transform, false);
                     item.name = prefabName;
-                    item.itemID = Id;
                     item.UIData.itemName = key;
                     if (this == Cookie) GingerbreadScout.Configure(item);
                     else if (this == Sprig) MistletoeItem.Configure(item, root.transform);
@@ -139,6 +140,7 @@ namespace PeakWinterEvent
                     else SnowGlobe.Configure(item, root.transform);
                     var loot = item.GetComponent<LootData>() ?? item.gameObject.AddComponent<LootData>();
                     loot.Rarity = rarity;
+                    loot.spawnLocations = SpawnPool.None;
                     loot.banInSolo = false;
                     loot.excludeFromCustomRunSelection = true;
                     loot.excludeBasedOnCustomRunSetting = false;
@@ -146,16 +148,15 @@ namespace PeakWinterEvent
                     loot.rarityOverrides.Clear();
                     AddText("NAME_" + key, title);
                     AddText("DESC_" + key, description);
+                    RegisterItem(item, out Published);
                     Prefab = item;
-                    db.itemLookup.Add(Id, item);
-                    db.AddRuntimeEntry(item);
-                    WinterPrefabs.Add("0_Items/" + prefabName, item.gameObject);
                     SetLuggage(item, Enabled);
                     retryAt = 0f;
                 }
                 catch (Exception error)
                 {
-                    RemovePrefab();
+                    // PEAKLib keeps published prefabs for the lifetime of the process.
+                    if (!Published) RemovePrefab();
                     if (retryAt == 0f) WinterPlugin.Log.LogError($"Could not register {title}: {error}");
                     retryAt = Time.unscaledTime + 5f;
                 }
@@ -170,25 +171,19 @@ namespace PeakWinterEvent
 
             internal void Unload()
             {
-                Enabled = false;
-                RemovePrefab();
-                reportedCollision = false;
+                SetEnabled(false);
+                if (Published)
+                {
+                    if (this == Sprig) MistletoeItem.Reset(keepTemplate: true);
+                }
+                else RemovePrefab();
                 retryAt = 0f;
             }
 
             private void RemovePrefab()
             {
                 if (ReferenceEquals(root, null)) return;
-                if (!ReferenceEquals(Prefab, null))
-                {
-                    if (Prefab) SetLuggage(Prefab, false);
-                    if (database && database.itemLookup.TryGetValue(Id, out var entry) && ReferenceEquals(entry, Prefab))
-                    {
-                        database.itemLookup.Remove(Id);
-                        database.Objects.Remove(Prefab);
-                    }
-                    WinterPrefabs.Remove("0_Items/" + prefabName);
-                }
+                if (Prefab) SetLuggage(Prefab, false);
                 LocalizedText.mainTable.Remove("NAME_" + key);
                 LocalizedText.mainTable.Remove("DESC_" + key);
                 if (this == Cookie) GingerbreadScout.Reset();
@@ -197,7 +192,6 @@ namespace PeakWinterEvent
                 if (root) Object.Destroy(root);
                 Prefab = null;
                 root = null;
-                database = null;
             }
         }
     }

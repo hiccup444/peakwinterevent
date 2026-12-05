@@ -3,17 +3,17 @@ using System.Collections;
 using System.Collections.Generic;
 using HarmonyLib;
 using Photon.Pun;
+using PEAKLib.Items;
 using UnityEngine;
 using Zorro.Core;
 
 namespace PeakWinterEvent
 {
-    internal sealed class GingerbreadScout : ItemComponent
+    internal sealed class GingerbreadScout : ModItemComponent
     {
         [SerializeField] private MeshRenderer biscuit;
         [SerializeField] private MeshFilter cutter;
-        private Material icing;
-        private static Item template;
+        private static GingerbreadScout template;
 
         internal static void Configure(Item cookie)
         {
@@ -33,10 +33,11 @@ namespace PeakWinterEvent
             cookie.UIData.hasAltIcon = cookie.UIData.hasColorBlindIcon = false;
             cookie.GetComponent<Action_RestoreHunger>().restorationAmount = .15f;
             UnityEngine.Object.DestroyImmediate(cookie.GetComponent<Action_GiveExtraStamina>());
-            template = cookie;
+            visual.item = cookie;
+            template = visual;
         }
 
-        internal static bool IsCookie(Item item) => template && item && item.itemID == template.itemID;
+        internal static bool IsCookie(Item item) => template && item && item.itemID == template.item.itemID;
 
         private static GingerbreadLook Pick(Guid id)
         {
@@ -54,7 +55,7 @@ namespace PeakWinterEvent
         private void Start()
         {
             if (!item) item = GetComponent<Item>();
-            if (GingerbreadLook.Read(item.data, out var look)) Dress(look);
+            if (ReadLook(out var look)) Dress(look);
             if (!PhotonNetwork.InRoom) return;
             if (!Singleton<Customization>.Instance || !GameHandler.Initialized) StartCoroutine(WaitForWardrobe());
             else InitializeLook();
@@ -68,17 +69,17 @@ namespace PeakWinterEvent
                 yield return delay;
             InitializeLook();
             while (!Singleton<Customization>.Instance && PhotonNetwork.InRoom) yield return delay;
-            if (GingerbreadLook.Read(item.data, out var look)) Dress(look);
+            if (ReadLook(out var look)) Dress(look);
         }
 
         private void InitializeLook()
         {
             // PEAK sets saved item data before Start on equip.
-            if (GingerbreadLook.Read(item.data, out var look)) { Dress(look); return; }
+            if (ReadLook(out var look)) { Dress(look); return; }
             if (!photonView.IsMine || !PhotonNetwork.InRoom) return;
             item.GetData<IntItemData>(DataEntryKey.CookedAmount);
             look = Pick(item.data.guid);
-            look.Store(item.data);
+            SetRawModItemData(look.Pack());
             Dress(look);
             ForceSync();
         }
@@ -86,32 +87,48 @@ namespace PeakWinterEvent
         public override void OnInstanceDataSet()
         {
             if (!item) item = GetComponent<Item>();
-            if (GingerbreadLook.Read(item.data, out var look)) Dress(look);
+            if (ReadLook(out var look)) Dress(look);
         }
 
-        private void Dress(GingerbreadLook look)
+        private bool ReadLook(out GingerbreadLook look)
         {
-            if (!icing) icing = biscuit.material;
-            cutter.sharedMesh = GingerbreadStamp.ShapeFor(look);
-            icing.SetTexture("_BaseTexture", GingerbreadStamp.AlbedoFor(look));
-            item.UIData.icon = GingerbreadStamp.IconFor(look);
+            look = GingerbreadLook.Default;
+            return item.data != null && TryGetRawModItemData(out var bytes) && GingerbreadLook.Unpack(bytes, out look);
         }
 
-        private void OnDestroy() { if (icing) UnityEngine.Object.Destroy(icing); }
+        private static bool SlotLook(ItemInstanceData data, out GingerbreadLook look, bool assign = false)
+        {
+            look = GingerbreadLook.Default;
+            if (!template || data == null) return false;
+            // Inventory slots have data but no live ItemComponent for PEAKLib to read.
+            var cookie = template.item;
+            var previous = cookie.data;
+            cookie.data = data;
+            try
+            {
+                if (template.ReadLook(out look)) return true;
+                if (!assign) return false;
+                look = Pick(data.guid);
+                template.SetRawModItemData(look.Pack());
+                return true;
+            }
+            finally { cookie.data = previous; }
+        }
+
+        private void Dress(GingerbreadLook look) => GingerbreadStamp.Dress(look, item, cutter, biscuit);
 
         [HarmonyPatch(typeof(Player), nameof(Player.AddItem))]
         private static class InventoryEntry
         {
             private static void Prefix(ushort itemID, ref ItemInstanceData instanceData)
             {
-                if (!template || itemID != template.itemID || !PhotonNetwork.IsMasterClient ||
-                    GingerbreadLook.Read(instanceData, out _)) return;
+                if (!template || itemID != template.item.itemID || !PhotonNetwork.IsMasterClient) return;
                 if (instanceData == null)
                 {
                     instanceData = new ItemInstanceData(Guid.NewGuid());
                     ItemInstanceDataHandler.AddInstanceData(instanceData);
                 }
-                Pick(instanceData.guid).Store(instanceData);
+                SlotLook(instanceData, out _, assign: true);
             }
         }
 
@@ -120,17 +137,17 @@ namespace PeakWinterEvent
         {
             private static void Postfix(InventoryItemUI __instance, ItemSlot slot)
             {
-                if (!__instance.isBackpack && IsCookie(slot?.prefab) && GingerbreadLook.Read(slot.data, out var look))
+                if (!__instance.isBackpack && IsCookie(slot?.prefab) && SlotLook(slot.data, out var look))
                     __instance.icon.texture = GingerbreadStamp.IconFor(look);
             }
         }
 
-        [HarmonyPatch(typeof(BackpackWheelSlice), "SetItemIcon")]
+        [HarmonyPatch(typeof(BackpackWheelSlice), nameof(BackpackWheelSlice.SetItemIcon))]
         private static class BackpackIcon
         {
             private static void Postfix(BackpackWheelSlice __instance, Item iconHolder, ItemInstanceData itemInstanceData)
             {
-                if (IsCookie(iconHolder) && GingerbreadLook.Read(itemInstanceData, out var look))
+                if (IsCookie(iconHolder) && SlotLook(itemInstanceData, out var look))
                     __instance.image.texture = GingerbreadStamp.IconFor(look);
             }
         }

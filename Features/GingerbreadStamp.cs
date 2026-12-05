@@ -16,7 +16,13 @@ namespace PeakWinterEvent
         {
             internal Texture2D Icon, Albedo;
             internal GingerbreadHat Hat;
-            internal void Release() { Object.Destroy(Icon); Object.Destroy(Albedo); }
+            internal Material Material;
+            internal void Release()
+            {
+                if (Material) Object.Destroy(Material);
+                Object.Destroy(Icon);
+                Object.Destroy(Albedo);
+            }
         }
         private static readonly Dictionary<GingerbreadLook, Icing> biscuits = new Dictionary<GingerbreadLook, Icing>();
         private static readonly Dictionary<(Texture, int), Color32[]> stamps = new Dictionary<(Texture, int), Color32[]>();
@@ -32,7 +38,19 @@ namespace PeakWinterEvent
         internal static Mesh Shape => shape ? shape : shape = GingerbreadCutter.Bake();
         internal static Mesh ShapeFor(GingerbreadLook look) => IcingFor(look).Hat.Shape;
         internal static Texture2D IconFor(GingerbreadLook look) => IcingFor(look).Icon;
-        internal static Texture2D AlbedoFor(GingerbreadLook look) => IcingFor(look).Albedo;
+        internal static void Dress(GingerbreadLook look, Item item, MeshFilter cutter, MeshRenderer renderer)
+        {
+            var icing = IcingFor(look);
+            if (!icing.Material)
+            {
+                icing.Material = new Material(biscuit) { name = "Scout cookie icing", hideFlags = HideFlags.DontSave };
+                icing.Material.SetTexture("_BaseTexture", icing.Albedo);
+            }
+            cutter.sharedMesh = icing.Hat.Shape;
+            renderer.sharedMaterial = icing.Material;
+            item.UIData.icon = icing.Icon;
+        }
+
         private static Icing IcingFor(GingerbreadLook look)
         {
             var catalog = Singleton<Customization>.Instance;
@@ -51,7 +69,7 @@ namespace PeakWinterEvent
         {
             if (biscuit) return biscuit;
             biscuit = new Material(foodShader) { name = "Gingerbread icing", hideFlags = HideFlags.DontSave };
-            biscuit.SetTexture("_BaseTexture", AlbedoFor(GingerbreadLook.Default));
+            biscuit.SetTexture("_BaseTexture", IcingFor(GingerbreadLook.Default).Albedo);
             biscuit.SetFloat("_UseUV2", 0f);
             biscuit.SetFloat("_VertexColorAmount", 0f);
             biscuit.SetFloat("_HueStr1", 0f);

@@ -75,8 +75,7 @@ namespace PeakWinterEvent
         private static readonly Vector3[] clipA = new Vector3[10];
         private static readonly Vector3[] clipB = new Vector3[10];
         private static uint[] wetFaces = Array.Empty<uint>();
-        private static readonly List<int> wetIndices = new List<int>();
-        private static readonly List<int> dryIndices = new List<int>();
+        private static int[] splitIndices = Array.Empty<int>();
 
         internal static bool WaitForSource(MeshRenderer renderer, int slots)
         {
@@ -186,12 +185,20 @@ namespace PeakWinterEvent
             {
                 int end = ordinal + source.Indices[slot].Length / 3;
                 bool canCoat = native[slot] != snow[slot];
-                for (; ordinal < end; ordinal++)
+                while (ordinal < end)
                 {
-                    uint bit = 1u << (ordinal & 31);
-                    if (!canCoat) wetFaces[ordinal >> 5] |= bit;
-                    else if ((wetFaces[ordinal >> 5] & bit) == 0) haveDry = true;
-                    else haveWet = true;
+                    int shift = ordinal & 31;
+                    int count = Math.Min(32 - shift, end - ordinal);
+                    uint range = (uint.MaxValue >> (32 - count)) << shift;
+                    ref uint word = ref wetFaces[ordinal >> 5];
+                    if (!canCoat) word |= range;
+                    else
+                    {
+                        uint wet = word & range;
+                        haveDry |= wet != range;
+                        haveWet |= wet != 0;
+                    }
+                    ordinal += count;
                 }
             }
             if (!haveDry) return false;
@@ -273,20 +280,73 @@ namespace PeakWinterEvent
             int face = 0;
             for (int slot = 0; slot < source.Indices.Length; slot++)
             {
-                wetIndices.Clear();
-                dryIndices.Clear();
                 var indices = source.Indices[slot];
-                for (int i = 0; i < indices.Length; i += 3, face++)
-                {
-                    var output = (wetFaces[face >> 5] & (1u << (face & 31))) != 0 ? wetIndices : dryIndices;
-                    output.Add(indices[i]); output.Add(indices[i + 1]); output.Add(indices[i + 2]);
-                }
-                mesh.SetIndices(wetIndices, MeshTopology.Triangles, slot, false);
-                mesh.SetIndices(dryIndices, MeshTopology.Triangles, slot + source.Indices.Length, false);
+                var sorted = Partition(indices, face, out int wetCount);
+                mesh.SetIndices(sorted, 0, wetCount, MeshTopology.Triangles, slot, false);
+                mesh.SetIndices(sorted, wetCount, indices.Length - wetCount, MeshTopology.Triangles, slot + source.Indices.Length, false);
+                face += indices.Length / 3;
             }
             mesh.bounds = source.Template.bounds;
             mesh.UploadMeshData(true);
             return mesh;
+        }
+
+        private static int[] Partition(int[] indices, int face, out int wetCount)
+        {
+            int last = face + indices.Length / 3;
+            wetCount = 0;
+            for (int i = face; i < last;)
+            {
+                int shift = i & 31;
+                int count = Math.Min(32 - shift, last - i);
+                uint mask = uint.MaxValue >> (32 - count);
+                uint bits = (wetFaces[i >> 5] >> shift) & mask;
+                if (bits == mask) wetCount += count;
+                else if (bits != 0)
+                {
+                    // Unity's Mono profile doesn't expose BitOperations.PopCount.
+                    bits -= (bits >> 1) & 0x55555555u;
+                    bits = (bits & 0x33333333u) + ((bits >> 2) & 0x33333333u);
+                    wetCount += (int)(unchecked(((bits + (bits >> 4)) & 0x0f0f0f0fu) * 0x01010101u) >> 24);
+                }
+                i += count;
+            }
+            wetCount *= 3;
+            if (wetCount == 0 || wetCount == indices.Length) return indices;
+
+            if (splitIndices.Length < indices.Length)
+            {
+                int capacity = splitIndices.Length <= int.MaxValue / 2 ? splitIndices.Length * 2 : indices.Length;
+                splitIndices = new int[Math.Max(capacity, indices.Length)];
+            }
+            int wet = 0, dry = wetCount;
+            for (int read = 0; read < indices.Length;)
+            {
+                int shift = face & 31;
+                int count = Math.Min(32 - shift, (indices.Length - read) / 3);
+                uint mask = uint.MaxValue >> (32 - count);
+                uint bits = (wetFaces[face >> 5] >> shift) & mask;
+                face += count;
+                int end = read + count * 3;
+                if (bits == 0 || bits == mask)
+                {
+                    if (bits == 0) { Array.Copy(indices, read, splitIndices, dry, count * 3); dry += count * 3; }
+                    else { Array.Copy(indices, read, splitIndices, wet, count * 3); wet += count * 3; }
+                    read = end;
+                    continue;
+                }
+                for (; read < end; read += 3, bits >>= 1)
+                {
+                    bool flooded = (bits & 1) != 0;
+                    int at = flooded ? wet : dry;
+                    splitIndices[at] = indices[read];
+                    splitIndices[at + 1] = indices[read + 1];
+                    splitIndices[at + 2] = indices[read + 2];
+                    if (flooded) wet += 3;
+                    else dry += 3;
+                }
+            }
+            return splitIndices;
         }
 
         private static Source ReadSource(Mesh original)
@@ -315,7 +375,9 @@ namespace PeakWinterEvent
                 for (int i = 0; i < source.Indices.Length; i++)
                 {
                     source.Indices[i] = template.GetIndices(i);
-                    source.TriangleCount += source.Indices[i].Length / 3;
+                    int count = source.Indices[i].Length;
+                    if (count % 3 != 0) throw new InvalidOperationException($"Submesh {i} has an incomplete triangle.");
+                    source.TriangleCount += count / 3;
                 }
                 return source;
             }
@@ -350,6 +412,7 @@ namespace PeakWinterEvent
             foreach (var pair in sources)
                 if (pair.Value != null && pair.Value.Template != pair.Key) Object.Destroy(pair.Value.Template);
             sources.Clear();
+            splitIndices = Array.Empty<int>();
         }
     }
 }

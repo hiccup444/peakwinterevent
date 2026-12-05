@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using PEAKLib.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -9,15 +10,28 @@ namespace PeakWinterEvent
 {
     internal static class WinterAssets
     {
-        internal const string FileName = "peak-winter-150b";
-        private static AssetBundle bundle;
+        internal const string FileName = "peak-winter-150b.peakbundle";
+        private const string CakeFile = "winter-fruitcake.peakbundle";
+        private const string WindFile = "winter-alpine-wind.peakbundle";
+        private const string SpringFile = "winter-capybara-spring.peakbundle";
+        private static readonly string[] files = { FileName, CakeFile, WindFile, SpringFile };
+        private static readonly Dictionary<string, PeakBundle> bundles = new Dictionary<string, PeakBundle>(StringComparer.Ordinal);
+        private static WinterPlugin owner;
+        private static bool windowClosed;
+
+        internal static bool Ready => bundles.ContainsKey(FileName);
+        internal static bool CanApply => bundles.Count == files.Length || (windowClosed && Ready);
+        internal static PeakBundle Fruitcake => bundles.GetValueOrDefault(CakeFile);
+        internal static PeakBundle Wind => bundles.GetValueOrDefault(WindFile);
+        internal static PeakBundle Spring => bundles.GetValueOrDefault(SpringFile);
+
         private static byte[] meshBytes = Array.Empty<byte>();
         private static readonly Dictionary<string, Object> assets = new Dictionary<string, Object>(StringComparer.Ordinal);
         private static readonly Dictionary<string, AssetBundleRequest> pending = new Dictionary<string, AssetBundleRequest>(StringComparer.Ordinal);
 
         internal static AssetBundleRequest Preload<T>(string key) where T : Object
         {
-            if (!bundle || assets.ContainsKey(key)) return null;
+            if (assets.ContainsKey(key) || !bundles.TryGetValue(FileName, out var bundle)) return null;
             if (!pending.TryGetValue(key, out var request))
                 pending.Add(key, request = bundle.LoadAssetAsync<T>(Address(key)));
             return request;
@@ -25,19 +39,31 @@ namespace PeakWinterEvent
 
         private static string Address(string key) => "assets/peakwinter/" + key + ".asset";
 
-        internal static void OpenBundle()
+        internal static void LoadBundles(WinterPlugin plugin)
         {
-            if (bundle) return;
-            var folder = Path.GetDirectoryName(typeof(WinterAssets).Assembly.Location);
-            var path = Path.Combine(folder, FileName);
-            bundle = AssetBundle.LoadFromFile(path);
-            if (!bundle) throw new IOException("Unable to open PEAK Winter Event artwork at " + path);
+            owner = plugin;
+            BundleLoader.OnAllBundlesLoaded += CheckLoaded;
+            foreach (var file in files)
+                plugin.LoadBundleWithName(file, loaded =>
+                {
+                    if (ReferenceEquals(owner, plugin)) bundles[file] = loaded;
+                });
+        }
+
+        private static void CheckLoaded()
+        {
+            BundleLoader.OnAllBundlesLoaded -= CheckLoaded;
+            windowClosed = true;
+            if (bundles.Count == files.Length) return;
+            var missing = Array.FindAll(files, file => !bundles.ContainsKey(file));
+            WinterPlugin.Log.LogError("PEAKLib could not load: " + string.Join(", ", missing));
         }
 
         internal static T Load<T>(string key) where T : Object
         {
             if (assets.TryGetValue(key, out var cached) && cached is T value && value) return value;
-            OpenBundle();
+            if (!bundles.TryGetValue(FileName, out var bundle))
+                throw new InvalidOperationException("Winter artwork is still unavailable.");
             T loaded = null;
             if (pending.TryGetValue(key, out var request))
             {
@@ -178,8 +204,10 @@ namespace PeakWinterEvent
             pending.Clear();
             meshBytes = Array.Empty<byte>();
             assets.Clear();
-            if (bundle) bundle.Unload(true);
-            bundle = null;
+            BundleLoader.OnAllBundlesLoaded -= CheckLoaded;
+            owner = null;
+            windowClosed = false;
+            bundles.Clear();
         }
     }
 }

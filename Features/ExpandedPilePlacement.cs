@@ -61,8 +61,12 @@ namespace PeakWinterEvent
                 if (!lower) stackedHits = new RaycastHit[32];
                 tropical = historical && stage.Kind == "Tropics";
                 winterRock = !historical && route == PileRoute.Second;
-                foreach (var zone in UnityEngine.Object.FindObjectsByType<WaterZone>(FindObjectsSortMode.None))
-                    if (zone.isActiveAndEnabled && zone.gameObject.scene == scene) waterZones.Add(zone.zoneBounds);
+                var knownWaters = CapybaraSpringSite.WaterZones;
+                for (int i = 0; i < knownWaters.Count; i++)
+                {
+                    var zone = knownWaters[i];
+                    if (zone && zone.isActiveAndEnabled && zone.gameObject.scene == scene) waterZones.Add(zone.zoneBounds);
+                }
             }
             switch (route)
             {

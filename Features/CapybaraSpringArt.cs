@@ -1,4 +1,3 @@
-using System.IO;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
@@ -9,65 +8,41 @@ namespace PeakWinterEvent
     {
         private static GameObject template;
         private static int lastAttempt = -1;
-        private static AssetBundleCreateRequest opening;
-        private static AssetBundle index;
         private static AssetBundleRequest loading;
 
         internal static bool Ready => template;
 
         internal static void Preload()
         {
-            if (template || opening != null || index) return;
-            using var stream = typeof(CapybaraSpringArt).Assembly.GetManifestResourceStream("PeakWinterEvent.OnsenReference");
-            if (stream == null) return;
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            opening = AssetBundle.LoadFromMemoryAsync(buffer.ToArray());
+            if (!template && loading == null)
+                loading = WinterAssets.Spring?.LoadAssetAsync<GameObject>("assets/native-onsen.prefab");
         }
 
         internal static bool Capture(Scene scene)
         {
             if (template) return true;
             if (!scene.IsValid() || !scene.isLoaded || lastAttempt == scene.handle) return false;
-            if (!index && opening == null) Preload();
-            if (opening != null)
-            {
-                if (!opening.isDone) return false;
-                index = opening.assetBundle;
-                opening = null;
-            }
-            if (index)
-            {
-                if (loading == null) loading = index.LoadAssetAsync<GameObject>("assets/native-onsen.prefab");
-                if (!loading.isDone) return false;
-            }
+            Preload();
+            if (loading != null && !loading.isDone) return false;
             lastAttempt = scene.handle;
             var source = loading?.asset as GameObject;
             loading = null;
-            try
+            if (!IsAlpinePool(source))
             {
-                if (!IsAlpinePool(source))
+                foreach (var animal in Object.FindObjectsByType<Capybara>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
-                    foreach (var animal in Object.FindObjectsByType<Capybara>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                    {
-                        if (animal.gameObject.scene != scene || !animal.transform.parent) continue;
-                        source = animal.transform.parent.gameObject;
-                        if (IsAlpinePool(source)) break;
-                    }
+                    if (animal.gameObject.scene != scene || !animal.transform.parent) continue;
+                    source = animal.transform.parent.gameObject;
+                    if (IsAlpinePool(source)) break;
                 }
-                if (!IsAlpinePool(source))
-                {
-                    WinterPlugin.Log.LogWarning("Couldn't find the Alpine hot spring in this PEAK build.");
-                    return false;
-                }
-                BuildTemplate(source.transform);
-                return true;
             }
-            finally
+            if (!IsAlpinePool(source))
             {
-                if (index) index.Unload(false);
-                index = null;
+                WinterPlugin.Log.LogWarning("Couldn't find the Alpine hot spring in this PEAK build.");
+                return false;
             }
+            BuildTemplate(source.transform);
+            return true;
         }
 
         private static bool IsAlpinePool(GameObject root) =>
@@ -150,11 +125,6 @@ namespace PeakWinterEvent
 
         internal static void Clear()
         {
-            if (opening != null)
-                opening.completed += operation => ((AssetBundleCreateRequest)operation).assetBundle?.Unload(false);
-            if (index) index.Unload(false);
-            opening = null;
-            index = null;
             loading = null;
             if (template) Object.Destroy(template);
             template = null;

@@ -8,11 +8,13 @@ namespace PeakWinterEvent
     internal sealed class WinterWildflowers
     {
         private static readonly Dictionary<Texture2D, WinterWildflowers> atlases = new Dictionary<Texture2D, WinterWildflowers>();
+        private static readonly Queue<WinterWildflowers> coloring = new Queue<WinterWildflowers>();
         private static readonly Color32[] palette = Palette();
         private readonly List<Material> waiting = new List<Material>();
         private readonly Texture2D source;
         private Texture2D winter;
         private RenderTexture staging;
+        private int nextPixel;
 
         private WinterWildflowers(Texture2D source) => this.source = source;
 
@@ -21,7 +23,7 @@ namespace PeakWinterEvent
             if (!SystemInfo.supportsAsyncGPUReadback) return;
             if (atlases.TryGetValue(texture, out var atlas))
             {
-                if (atlas.winter) flowers.SetTexture("_Shape", atlas.winter);
+                if (atlas.winter && atlas.waiting.Count == 0) flowers.SetTexture("_Shape", atlas.winter);
                 else atlas.waiting.Add(flowers);
                 return;
             }
@@ -71,16 +73,27 @@ namespace PeakWinterEvent
             RenderTexture.ReleaseTemporary(staging);
             staging = null;
             if (waiting.Count == 0 || !source || read.hasError) return;
-            var pixels = read.GetData<Color32>();
             winter = new Texture2D(read.width, read.height, TextureFormat.RGBA32, true, !source.isDataSRGB)
             {
                 name = "Winter wildflowers", hideFlags = HideFlags.DontSave, wrapMode = source.wrapMode,
                 filterMode = source.filterMode, anisoLevel = source.anisoLevel
             };
-            var tinted = winter.GetPixelData<Color32>(0);
-            for (int i = 0; i < pixels.Length; i++)
+            winter.SetPixelData(read.GetData<Color32>(), 0);
+            coloring.Enqueue(this);
+        }
+
+        internal static void TintNextBatch()
+        {
+            if (coloring.Count > 0 && coloring.Peek().Tint()) coloring.Dequeue();
+        }
+
+        private bool Tint()
+        {
+            var pixels = winter.GetPixelData<Color32>(0);
+            int end = Mathf.Min(nextPixel + 8192, pixels.Length);
+            for (; nextPixel < end; nextPixel++)
             {
-                var p = pixels[i];
+                var p = pixels[nextPixel];
                 if (p.a != 0)
                 {
                     int group = p.g * 100 > p.r * 112 && p.g * 100 > p.b * 112 ? 0 :
@@ -88,18 +101,20 @@ namespace PeakWinterEvent
                         p.b * 100 > p.r * 112 && p.b * 100 > p.g * 106 ? 512 : 768;
                     var color = palette[group + Mathf.Max(p.r, Mathf.Max(p.g, p.b))];
                     color.a = p.a;
-                    p = color;
+                    pixels[nextPixel] = color;
                 }
-                tinted[i] = p;
             }
+            if (nextPixel < pixels.Length) return false;
             winter.Apply(true, true);
             foreach (var material in waiting)
                 if (material && material.GetTexture("_Shape") == source) material.SetTexture("_Shape", winter);
             waiting.Clear();
+            return true;
         }
 
         internal static void Reset()
         {
+            coloring.Clear();
             foreach (var atlas in atlases.Values)
             {
                 atlas.waiting.Clear();

@@ -1,5 +1,4 @@
 using System;
-using HarmonyLib;
 using Photon.Pun;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -10,8 +9,6 @@ namespace PeakWinterEvent
     internal sealed class MistletoePlacement : MonoBehaviour
     {
         internal const float Reach = 3.5f;
-        private static readonly AccessTools.FieldRef<Item, Optionable<bool>> Usability =
-            AccessTools.FieldRefAccess<Item, Optionable<bool>>("overrideUsability");
         private readonly RaycastHit[] hits = new RaycastHit[32];
         private Item item;
         private GameObject preview;
@@ -70,7 +67,7 @@ namespace PeakWinterEvent
                 return;
             }
             bool valid = Aim(out var hit);
-            Usability(item) = Optionable<bool>.Some(valid);
+            item.overrideUsability = Optionable<bool>.Some(valid);
             if (!hit.collider || !MistletoeItem.MountTemplate)
             {
                 if (preview) preview.SetActive(false);

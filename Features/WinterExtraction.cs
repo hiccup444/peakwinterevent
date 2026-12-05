@@ -28,8 +28,6 @@ namespace PeakWinterEvent
         private static SleighEndingShot ending;
         private static Rope rescueRope;
         private static int ropeScene;
-        private static readonly AccessTools.FieldRef<Rope, RopeAnchor> RopeMount =
-            AccessTools.FieldRefAccess<Rope, RopeAnchor>("attachedToAnchor");
 
         internal static void Apply(Scene scene, bool on)
         {
@@ -212,7 +210,7 @@ namespace PeakWinterEvent
             oldFinish = new Material(ropeFinish);
             WrappingPaperAppearance.ColorRope(ropeFinish);
             AttachRopeTip();
-            var anchor = RopeMount(rope);
+            var anchor = rope.attachedToAnchor;
             if (anchor)
                 foreach (var spike in anchor.GetComponentsInChildren<MeshRenderer>(true)) Hide(spike);
         }

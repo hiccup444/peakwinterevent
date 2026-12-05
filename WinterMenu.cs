@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using HarmonyLib;
+using PEAKLib.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -10,13 +11,14 @@ using static PeakWinterEvent.WinterControls;
 
 namespace PeakWinterEvent
 {
-    [HarmonyPatch(typeof(MainMenuMainPage), "Start")]
+    [HarmonyPatch(typeof(MainMenuMainPage), nameof(MainMenuMainPage.Start))]
     internal static class WinterMenuHook
     {
-        private static void Postfix(MainMenuMainPage __instance, Button ___m_quitButton)
+        private static void Postfix(MainMenuMainPage __instance)
         {
-            if (!WinterPlugin.UsingModConfig && ___m_quitButton && !__instance.GetComponent<WinterMenu>())
-                __instance.gameObject.AddComponent<WinterMenu>().Install(___m_quitButton);
+            var quit = __instance.m_quitButton;
+            if (!WinterPlugin.UsingModConfig && quit && !__instance.GetComponent<WinterMenu>())
+                __instance.gameObject.AddComponent<WinterMenu>().Install(quit);
         }
     }
 
@@ -270,29 +272,34 @@ namespace PeakWinterEvent
 
         internal TextMeshProUGUI Label(Transform parent, string text, int size, Color color)
         {
-            var label = Rect("Label", parent).gameObject.AddComponent<TextMeshProUGUI>();
+            var label = MenuAPI.CreateText(text, "Label").TextMesh;
+            label.transform.SetParent(parent, false);
             if (font) label.font = font;
             label.fontSize = size;
             label.color = color;
             label.alignment = TextAlignmentOptions.Center;
             label.raycastTarget = false;
-            label.text = text;
             return label;
         }
 
         internal Button MakeButton(Transform parent, string text, out TextMeshProUGUI label)
         {
-            var root = Rect(text, parent);
-            var face = root.gameObject.AddComponent<Image>();
-            var button = root.gameObject.AddComponent<Button>();
-            button.targetGraphic = face;
+            var control = MenuAPI.CreateButton(text);
+            control.transform.SetParent(parent, false);
+            var button = control.Button;
+            button.image.color = Color.white;
             var colors = button.colors;
             colors.normalColor = Pine;
             colors.highlightedColor = colors.selectedColor = new Color32(60, 103, 100, 255);
             colors.pressedColor = new Color32(107, 63, 52, 255);
             button.colors = colors;
-            label = Label(root, text, 25, Paper);
-            Stretch(label.rectTransform);
+            label = control.Text.TextMesh;
+            if (font) label.font = font;
+            label.fontStyle = FontStyles.Normal;
+            label.enableAutoSizing = false;
+            label.fontSize = 25;
+            label.color = Paper;
+            label.raycastTarget = false;
             return button;
         }
     }

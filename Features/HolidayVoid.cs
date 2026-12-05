@@ -78,7 +78,7 @@ namespace PeakWinterEvent
             var water = segment.Find("Water (1)");
             float sea = water ? water.position.y : float.NegativeInfinity;
             var spawn = biome.spawnPoints != null ? biome.GetSpawnPoint(0) : null;
-            VoidAurora.Create(garden.transform, spawn, gate);
+            foreach (var step in VoidAurora.Create(garden.transform, spawn, gate)) yield return null;
             if (spawn && shrine && shore)
             {
                 var forward = Vector3.ProjectOnPlane(shrine.position - spawn.position, Vector3.up).normalized;

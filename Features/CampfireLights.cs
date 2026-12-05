@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
@@ -35,8 +34,6 @@ namespace PeakWinterEvent
         }
 
         private static readonly List<Camp> camps = new List<Camp>();
-        private static readonly List<Campfire> activeFires =
-            AccessTools.StaticFieldRefAccess<Campfire, List<Campfire>>("ALL_CAMPFIRES");
         private static readonly float[] lateralOffsets = { 0, .35f, -.35f, .8f, -.8f, 1.5f, -1.5f, 2.3f, -2.3f };
         private static readonly float[] tieHeights = { 4.5f, 3.7f, 5.3f };
         private static Scene scene;
@@ -63,7 +60,7 @@ namespace PeakWinterEvent
             if (!scene.isLoaded || Time.unscaledTime < nextTick) return;
             nextTick = Time.unscaledTime + .7f;
             // PEAK replaces camps as the next biome loads.
-            foreach (var fire in activeFires)
+            foreach (var fire in Campfire.ALL_CAMPFIRES)
             {
                 if (!fire || fire.gameObject.scene != scene || fire.advanceToSegment == Segment.Beach || IsTracked(fire)) continue;
                 for (var part = fire.transform.parent; part; part = part.parent)

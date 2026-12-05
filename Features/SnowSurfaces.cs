@@ -17,7 +17,6 @@ namespace PeakWinterEvent
         private static readonly List<Material> shaderSlots = new List<Material>();
         private static readonly Dictionary<Material, float> trackSlopes = new Dictionary<Material, float>();
 
-        internal static bool CanLeaveTrack(RaycastHit hit) => TrackSurface.TryContact(ref hit);
         internal static bool TryTrackContact(ref RaycastHit hit) => TrackSurface.TryContact(ref hit);
 
         internal static float TrackSlope(Material material, bool nativeAlpine)
@@ -50,7 +49,6 @@ namespace PeakWinterEvent
 
         internal static void QueueTerrainAssets()
         {
-            WinterAssets.OpenBundle();
             terrainLoads.Clear();
             foreach (var key in climbMaterials)
             {

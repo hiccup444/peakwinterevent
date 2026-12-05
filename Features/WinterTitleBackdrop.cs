@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 namespace PeakWinterEvent
 {
-    [HarmonyPatch(typeof(MainMenuPageHandler), "Awake")]
+    [HarmonyPatch(typeof(MainMenuPageHandler), nameof(MainMenuPageHandler.Awake))]
     internal static class WinterTitleHook
     {
         private static void Postfix(MainMenuPageHandler __instance)
@@ -44,6 +44,7 @@ namespace PeakWinterEvent
             if (failed) return;
             if (wanted && !scenery)
             {
+                if (!WinterAssets.Ready) return;
                 try { Build(); }
                 catch (Exception error)
                 {

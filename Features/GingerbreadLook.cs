@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using UnityEngine;
 
 namespace PeakWinterEvent
@@ -12,8 +13,6 @@ namespace PeakWinterEvent
         private static readonly string[] Hats = Names("Hat_", "0_Cap 1_Beret 2_Fedora 3_Propeller 04_Straw 05_Aviator 06_Sailor 07_Medic 08_Midsummer 09_Mushroom 10_Crab 11_Courier 12_Scoutmaster 13_Bandana 14_NinjaHeadband 15_ChefHat 16_WizardHat 17_WolfEars 18_Crown 19_Goat 20_DesertHat 21_Visor 22_SunHat 23_Cowboy 24_BingBong 25_RacingHelmet 26_Astronaut 27_Pumpkin 28_Mummy 29_Antlers 30_Gnome 31_PlagueDoctor 32_ClimbingHelmet 33_Drinks 34_Fairy 35_Sprout 36_Flapper 37_Jester 38_SleepyGuy 39_Arrow 40_Laurel 41_Knight 42_Frog 43_Gothic 44_Starboy");
         private static readonly string[] Fits = Names("Fit_", "Seagull_Shorts Seagull_Skirt Astronaut Aviator Balloon_Shorts Balloon_Skirt Bundled_Blue Bundled_Pink Castaway_Shorts Castaway_Skirt Climber Cookie_Shorts Cookie_Skirt Cowboy Fairy Gnome Gothic GreenTeeCargo Jester Knight Mummy PlagueDoctor Sailor_Shorts Sailor_Skirt Scoutmaster_Shorts Scoutmaster_Skirt SkeletonOnesie SleepyGuy Starboy Toga Tropical_Shorts Tropical_Skirt Turtle_Shorts Turtle_Skirt");
         private static readonly string[] Sashes = Names("Sash_", "0 1 2 3 4 5 6 7 8 9");
-        private const DataEntryKey ColorKey = (DataEntryKey)0xE0;
-        private const DataEntryKey DetailsKey = (DataEntryKey)0xE1;
         internal readonly int ColorRgb, Details;
         internal static GingerbreadLook Default => new GingerbreadLook(0xF1AA43, 0);
 
@@ -59,18 +58,19 @@ namespace PeakWinterEvent
         internal string Sash => Part(Sashes, (Details >> 27) & 15);
         internal bool Medal => Details < 0;
 
-        internal void Store(ItemInstanceData data)
+        internal byte[] Pack()
         {
-            data.data[ColorKey] = new IntItemData { Value = ColorRgb };
-            data.data[DetailsKey] = new IntItemData { Value = Details };
+            var bytes = new byte[8];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, ColorRgb);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), Details);
+            return bytes;
         }
 
-        internal static bool Read(ItemInstanceData data, out GingerbreadLook look)
+        internal static bool Unpack(byte[] bytes, out GingerbreadLook look)
         {
-            look = Default;
-            if (data?.data == null || !data.data.TryGetValue(ColorKey, out var color) || !(color is IntItemData rgb) ||
-                !data.data.TryGetValue(DetailsKey, out var bits) || !(bits is IntItemData detail)) return false;
-            look = new GingerbreadLook(rgb.Value & 0xffffff, detail.Value);
+            if (bytes == null || bytes.Length != 8) { look = Default; return false; }
+            look = new GingerbreadLook(BinaryPrimitives.ReadInt32LittleEndian(bytes) & 0xffffff,
+                BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4)));
             return true;
         }
 

@@ -3,6 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Version>1.0.0</Version>
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);https://nuget.bepinex.dev/v3/index.json</RestoreAdditionalProjectSources>
     <AssemblyName>PeakWinterEvent</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
@@ -16,11 +17,11 @@
     <EmbeddedResource Include="Assets/AirportLayout.json" LogicalName="PeakWinterEvent.AirportLayout" />
     <EmbeddedResource Include="Assets/WrappingPaperIcon.png" LogicalName="PeakWinterEvent.WrappingPaperIcon" />
     <EmbeddedResource Include="Assets/MistletoeIcon.png" LogicalName="PeakWinterEvent.MistletoeIcon" />
-    <EmbeddedResource Include="Assets/fruitcake-art" LogicalName="PeakWinterEvent.FruitcakeArt" />
+    <None Update="Assets/fruitcake-art" CopyToOutputDirectory="PreserveNewest" TargetPath="winter-fruitcake.peakbundle" />
     <EmbeddedResource Include="Assets/extraction-sleigh.mesh" LogicalName="PeakWinterEvent.Sleigh" />
     <EmbeddedResource Include="Assets/Scoutmaster-winter.mesh" LogicalName="PeakWinterEvent.ScoutmasterOutfit" />
-    <EmbeddedResource Include="Assets/onsen-reference" LogicalName="PeakWinterEvent.OnsenReference" />
-    <EmbeddedResource Include="Assets/alpine-wind" LogicalName="PeakWinterEvent.AlpineWind" />
+    <None Update="Assets/onsen-reference" CopyToOutputDirectory="PreserveNewest" TargetPath="winter-capybara-spring.peakbundle" />
+    <None Update="Assets/alpine-wind" CopyToOutputDirectory="PreserveNewest" TargetPath="winter-alpine-wind.peakbundle" />
     <EmbeddedResource Include="Assets/snow-track-prints.png" LogicalName="PeakWinterEvent.SnowTrackPrints" />
     <EmbeddedResource Include="Assets/UglySweaterKnit.png" LogicalName="PeakWinterEvent.UglySweaterKnit" />
     <EmbeddedResource Include="Assets/UglySweaterIcon.png" LogicalName="PeakWinterEvent.UglySweaterIcon" />
@@ -34,9 +35,15 @@
     <EmbeddedResource Include="Assets/MoonGateSnow.jpg" LogicalName="PeakWinterEvent.MoonGateSnow" />
     <EmbeddedResource Include="Assets/MoonGateSnow.bc1" LogicalName="PeakWinterEvent.MoonGateMipmaps" />
     <EmbeddedResource Include="Assets/SkewerBands.gz" LogicalName="PeakWinterEvent.SkewerBands" />
-    <None Update="Assets/peak-winter-150b" CopyToOutputDirectory="PreserveNewest" TargetPath="peak-winter-150b" />
+    <None Update="Assets/peak-winter-150b" CopyToOutputDirectory="PreserveNewest" TargetPath="peak-winter-150b.peakbundle" />
     <Reference Include="$(BepCore)/BepInEx.dll;$(BepCore)/0Harmony.dll" Private="false" />
-    <Reference Include="$(Managed)/Assembly-CSharp.dll;$(Managed)/Assembly-CSharp-firstpass.dll;$(Managed)/Photon*.dll;$(Managed)/Zorro*.dll;$(Managed)/UnityEngine*.dll;$(Managed)/Unity.TextMeshPro.dll;$(Managed)/Unity.InputSystem.dll" Private="false" />
+    <PackageReference Include="PEAKModding.PEAKLib.UI" Version="1.7.2" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="PEAKModding.PEAKLib.Items" Version="1.6.2" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="PEAKModding.PEAKLib.Core" Version="1.7.2" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" />
+    <Reference Include="$(Managed)/Assembly-CSharp.dll" Private="false" Publicize="true" />
+    <Reference Include="$(Managed)/Ashley.MeshSplitter.dll" Private="false" />
+    <Reference Include="$(Managed)/Assembly-CSharp-firstpass.dll;$(Managed)/Photon*.dll;$(Managed)/Zorro*.dll;$(Managed)/UnityEngine*.dll;$(Managed)/Unity.TextMeshPro.dll;$(Managed)/Unity.InputSystem.dll" Private="false" />
     <Reference Include="$(Managed)/Sirenix.Serialization.dll" Private="false" />
     <Reference Include="$(Managed)/LightVolume.Runtime.dll" Private="false" />
   </ItemGroup>

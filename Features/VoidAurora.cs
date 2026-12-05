@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +9,8 @@ namespace PeakWinterEvent
         private Mesh ribbons;
         private Material light;
         private Texture2D curtain;
+        private const int Width = 512, Height = 96;
+        private Color32[] pixels;
         private Shader curtainShader;
         private SpecialDayZone night;
         private bool nightApplied;
@@ -17,11 +20,11 @@ namespace PeakWinterEvent
         private static readonly Color SkyBottom = new Color(.014f,.024f,.042f);
         private static readonly Color Moonlight = new Color(.23f,.32f,.46f);
 
-        internal static void Create(Transform scenery, Transform shore, Transform summit)
+        internal static IEnumerable<bool> Create(Transform scenery, Transform shore, Transform summit)
         {
-            if (!shore || !summit) return;
+            if (!shore || !summit) yield break;
             var shader = Shader.Find("Sprites/Default");
-            if (!shader || !shader.isSupported) return;
+            if (!shader || !shader.isSupported) yield break;
             var obj = new GameObject("Northern lights", typeof(MeshFilter), typeof(MeshRenderer));
             obj.SetActive(false);
             obj.transform.SetParent(scenery, false);
@@ -32,12 +35,23 @@ namespace PeakWinterEvent
             var sky = obj.AddComponent<VoidAurora>();
             sky.night = scenery.parent.Find("Void special day")?.GetComponent<SpecialDayZone>();
             sky.curtainShader = shader;
+            sky.pixels = new Color32[Width * Height];
+            for (int x = 0; x < Width; x += 16)
+            {
+                PaintColumns(sky.pixels, x, x + 16);
+                yield return true;
+            }
             obj.SetActive(true);
         }
 
         private void Awake()
         {
-            curtain = MakeCurtain();
+            curtain = new Texture2D(Width, Height, TextureFormat.RGBA32, true) {
+                name = "Aurora rays", hideFlags = HideFlags.DontSave, wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear };
+            curtain.SetPixels32(pixels);
+            curtain.Apply(true, true);
+            pixels = null;
             light = new Material(curtainShader) { name = "Polar curtain", mainTexture = curtain,
                 hideFlags = HideFlags.DontSave, renderQueue = (int)RenderQueue.Transparent - 40 };
             ribbons = MakeRibbons();
@@ -121,36 +135,28 @@ namespace PeakWinterEvent
             return mesh;
         }
 
-        private static Texture2D MakeCurtain()
+        private static void PaintColumns(Color32[] pixels, int start, int end)
         {
-            const int width = 512, height = 96;
-            var pixels = new Color32[width*height];
-            var mint = new Color32(89,220,167,255);
-            var violet = new Color32(108,110,205,255);
-            for (int x = 0; x < width; x++)
+            Color mint = new Color32(89,220,167,255);
+            Color violet = new Color32(108,110,205,255);
+            for (int x = start; x < end; x++)
             {
-                float u = (x+.5f)/width;
+                float u = (x+.5f)/Width;
                 float broad = Mathf.PerlinNoise(9.3f * u, 2.3f);
                 float fold = Mathf.PerlinNoise(39f * u, 7.5f);
                 float fringe = Mathf.PerlinNoise(165f * u, 4.1f);
                 float edge = .10f + .13f*broad + .032f*fold;
                 float reach = .22f + .50f*fold + .18f*fringe;
-                for (int y = 0; y < height; y++)
+                for (int y = 0; y < Height; y++)
                 {
-                    float v = (y+.5f)/height - edge;
+                    float v = (y+.5f)/Height - edge;
                     float fade = Mathf.SmoothStep(0f,1f,(v+.048f)/.12f) *
                         Mathf.Pow(Mathf.Clamp01(1f-Mathf.Max(v,0f)/reach),1.8f);
                     Color color = Color.Lerp(mint,violet,Mathf.Clamp01(v*2.25f + .43f*(1f-broad)));
                     color.a = fade*(.10f+.63f*broad)*(.31f+.69f*fringe);
-                    pixels[y*width+x] = color;
+                    pixels[y*Width+x] = color;
                 }
             }
-            var texture = new Texture2D(width,height,TextureFormat.RGBA32,true) {
-                name = "Aurora rays", hideFlags = HideFlags.DontSave, wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear };
-            texture.SetPixels32(pixels);
-            texture.Apply(true,true);
-            return texture;
         }
 
         private void OnDestroy()
